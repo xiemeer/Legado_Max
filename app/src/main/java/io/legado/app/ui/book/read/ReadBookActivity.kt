@@ -340,7 +340,9 @@ class ReadBookActivity :
 
     override fun onPostCreate(savedInstanceState: Bundle?) {
         super.onPostCreate(savedInstanceState)
-        viewModel.initReadBookConfig(intent)
+        // 阅读配置（文字/漫画排版样式）改由 ViewModel 在 IO 协程里随 initData 一起应用：
+        // 原来这里同步查 books 表，冷启动首次访问 Room 时会把首帧卡在数据库打开锁上
+        // （书架/书源越多、距上次使用越久越明显），表现就是打开 App 后整屏无响应。
         // 使用 handler.post 替代 IdleHandler 以确保在所有设备上可靠触发
         // 部分华为/荣耀 Android 10 设备上 Looper.IdleHandler 可能永不触发
         handler.post {
@@ -708,6 +710,8 @@ class ReadBookActivity :
                     ReadBook.loadContent(false)
                 }
             }
+
+            R.id.menu_export_chapter_images -> viewModel.exportChapterImages()
 
             R.id.menu_get_progress -> ReadBook.book?.let {
                 viewModel.syncBookProgress(it) { progress ->
