@@ -12,6 +12,7 @@ import io.legado.app.constant.BookType
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.data.entities.BookSource
+import io.legado.app.help.book.BookLocalCover
 import io.legado.app.help.book.isNotShelf
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -89,7 +90,9 @@ data class BookShelfDisplay(
     val isImage: Boolean
         get() = type and BookType.image > 0
 
-    fun getDisplayCover(): String? = if (customCoverUrl.isNullOrEmpty()) coverUrl else customCoverUrl
+    fun getDisplayCover(): String? = BookLocalCover.resolve(
+        if (customCoverUrl.isNullOrEmpty()) coverUrl else customCoverUrl
+    )
 
     fun getDisplayIntro(): String? = if (customIntro.isNullOrEmpty()) intro else customIntro
 

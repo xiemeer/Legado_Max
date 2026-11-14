@@ -3,6 +3,7 @@ package io.legado.app.ui.book.manage
 import android.app.Application
 import androidx.lifecycle.MutableLiveData
 import androidx.room.withTransaction
+import com.script.rhino.runScriptWithContext
 import io.legado.app.R
 import io.legado.app.base.BaseViewModel
 import io.legado.app.constant.AppLog
@@ -12,24 +13,33 @@ import io.legado.app.data.appDb
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookSource
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.BookLocalCover
 import io.legado.app.help.book.BookTagManagement
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.removeType
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
+import io.legado.app.model.SourceCallBack
+import io.legado.app.model.analyzeRule.AnalyzeUrl
 import io.legado.app.model.localBook.LocalBook
 import io.legado.app.model.webBook.WebBook
-import io.legado.app.model.SourceCallBack
 import io.legado.app.utils.FileUtils
 import io.legado.app.utils.GSON
+import io.legado.app.utils.ImageUtils
 import io.legado.app.utils.postEvent
 import io.legado.app.utils.stackTraceStr
 import io.legado.app.utils.toastOnUi
 import io.legado.app.utils.writeToOutputStream
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 class BookshelfManageViewModel(application: Application) : BaseViewModel(application) {
     var groupId: Long = -1L
@@ -37,6 +47,9 @@ class BookshelfManageViewModel(application: Application) : BaseViewModel(applica
     val batchChangeSourceState = MutableLiveData<Boolean>()
     val batchChangeSourceProcessLiveData = MutableLiveData<String>()
     var batchChangeSourceCoroutine: Coroutine<*>? = null
+    val batchSaveCoverState = MutableLiveData<Boolean>()
+    val batchSaveCoverProcessLiveData = MutableLiveData<String>()
+    var batchSaveCoverCoroutine: Coroutine<*>? = null
 
     fun upCanUpdate(books: List<Book>, canUpdate: Boolean) {
         execute {
@@ -108,6 +121,95 @@ class BookshelfManageViewModel(application: Application) : BaseViewModel(applica
      *
      * 每本书的结果单独记账，结束时汇总提示：以前失败只写进日志，用户完全不知道 20 本里成了几本。
      */
+    /**
+     * 批量把网络封面下载到本机，之后离线也能显示，并随备份一起迁移。
+     * 已设置自定义封面（非本地标记）的书与本地书跳过；单本失败不影响其它书。
+     */
+    fun saveCovers(books: List<Book>) {
+        batchSaveCoverCoroutine?.cancel()
+        batchSaveCoverCoroutine = execute {
+            val semaphore = Semaphore(6)
+            val success = AtomicInteger()
+            val skipped = AtomicInteger()
+            val failed = AtomicInteger()
+            val processed = AtomicInteger()
+            coroutineScope {
+                books.map { book ->
+                    async {
+                        semaphore.withPermit {
+                            currentCoroutineContext().ensureActive()
+                            when (saveSingleCover(book)) {
+                                CoverSaveOutcome.SUCCESS -> success.incrementAndGet()
+                                CoverSaveOutcome.SKIPPED -> skipped.incrementAndGet()
+                                CoverSaveOutcome.FAILED -> failed.incrementAndGet()
+                            }
+                            val done = processed.incrementAndGet()
+                            batchSaveCoverProcessLiveData.postValue(
+                                context.getString(
+                                    R.string.batch_save_cover_process,
+                                    done, books.size, book.name
+                                )
+                            )
+                        }
+                    }
+                }.awaitAll()
+            }
+            Triple(success.get(), skipped.get(), failed.get())
+        }.onSuccess {
+            context.toastOnUi(
+                context.getString(
+                    R.string.batch_save_cover_result,
+                    it.first, it.second, it.third
+                )
+            )
+        }.onStart {
+            batchSaveCoverState.postValue(true)
+        }.onFinally {
+            batchSaveCoverState.postValue(false)
+            postEvent(EventBus.BOOKSHELF_REFRESH, "")
+        }
+    }
+
+    private enum class CoverSaveOutcome { SUCCESS, SKIPPED, FAILED }
+
+    private suspend fun saveSingleCover(book: Book): CoverSaveOutcome {
+        if (book.isLocal) return CoverSaveOutcome.SKIPPED
+        val custom = book.customCoverUrl
+        if (!custom.isNullOrBlank() && !BookLocalCover.isLocal(custom)) {
+            return CoverSaveOutcome.SKIPPED
+        }
+        val src = book.coverUrl?.trim()?.takeUnless { it.isBlank() }
+            ?: return CoverSaveOutcome.SKIPPED
+        return runCatching {
+            val source = appDb.bookSourceDao.getBookSource(book.origin)
+            val raw = AnalyzeUrl(
+                src,
+                baseUrl = book.tocUrl,
+                source = source,
+                coroutineContext = currentCoroutineContext()
+            ).getByteArrayAwait()
+            val bytes = runScriptWithContext {
+                ImageUtils.decode(src, raw, true, source, book)
+            } ?: raw
+            if (!BookLocalCover.isImage(bytes)) {
+                error("封面数据不是有效图片")
+            }
+            val fileName = BookLocalCover.nameFor(book)
+            val target = File(BookLocalCover.dir, fileName)
+            val tmp = File(target.parentFile, "$fileName.tmp")
+            tmp.writeBytes(bytes)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+            appDb.bookDao.update(book.copy(customCoverUrl = BookLocalCover.PREFIX + fileName))
+            CoverSaveOutcome.SUCCESS
+        }.getOrElse {
+            AppLog.put("保存封面失败《${book.name}》：${it.localizedMessage}")
+            CoverSaveOutcome.FAILED
+        }
+    }
+
     fun changeSource(books: List<Book>, source: BookSource) {
         batchChangeSourceCoroutine?.cancel()
         batchChangeSourceCoroutine = execute {

@@ -124,6 +124,17 @@ class BookshelfManageActivity :
         viewModel.batchChangeSourceProcessLiveData.observe(this) {
             waitDialog.setText(it)
         }
+        viewModel.batchSaveCoverState.observe(this) {
+            if (it) {
+                waitDialog.setText(R.string.batch_save_cover)
+                waitDialog.show()
+            } else {
+                waitDialog.dismiss()
+            }
+        }
+        viewModel.batchSaveCoverProcessLiveData.observe(this) {
+            waitDialog.setText(it)
+        }
     }
 
     override fun onCompatCreateOptionsMenu(menu: Menu): Boolean {
@@ -304,6 +315,7 @@ class BookshelfManageActivity :
             R.id.menu_set_tags -> showBatchTagDialog()
             R.id.menu_change_source -> showChangeSourcePicker()
             R.id.menu_change_url -> showChangeSourcePicker(forUrlChange = true)
+            R.id.menu_save_cover -> confirmSaveCovers()
             R.id.menu_clear_cache -> viewModel.clearCache(adapter.selection)
             R.id.menu_check_selected_interval -> adapter.checkSelectedInterval()
         }
@@ -346,6 +358,22 @@ class BookshelfManageActivity :
                     bookGroup.groupName.eInkGrayscale(),
                 )
             }
+        }
+    }
+
+    /** 批量保存封面：确认后把选中书籍的网络封面下载到本机。 */
+    private fun confirmSaveCovers() {
+        val books = adapter.selection
+        if (books.isEmpty()) {
+            toastOnUi(getString(R.string.batch_save_cover_no_selection))
+            return
+        }
+        alert(
+            titleResource = R.string.batch_save_cover,
+            messageResource = R.string.batch_save_cover_confirm
+        ) {
+            okButton { viewModel.saveCovers(books) }
+            noButton()
         }
     }
 
