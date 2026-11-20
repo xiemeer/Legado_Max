@@ -648,8 +648,8 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
     }
 
     /**
-     * 手动导出"当前章节"的全部图片到公共 Download 目录：
-     *   Download/阅读器/<书源名>/<书名>/<章节名>/001.jpg …
+     * 手动导出"当前章节"的全部图片到公共 Pictures 目录：
+     *   Pictures/阅读器/<书源名>/<书名>/<章节名>/001.jpg …
      * 优先复用阅读器私有缓存（已看过的图零网络、不会被翻页取消打断）；
      * 私有缓存缺失的图片按章节正文出现顺序补下载，确保首尾图也不漏。
      * 点击阅读页右上角"⋮ → 导出本章图片"触发。
@@ -675,7 +675,7 @@ class ReadBookViewModel(application: Application) : BaseViewModel(application) {
             when {
                 total < 0 -> context.toastOnUi("本章内容尚未缓存，请先翻看本章")
                 total == 0 -> context.toastOnUi("本章没有图片")
-                else -> context.toastOnUi("已导出本章图片：$total 张\nDownload/阅读器/…")
+                else -> context.toastOnUi("已导出本章图片：$total 张\nPictures/阅读器/…")
             }
         }.onError {
             context.toastOnUi("导出失败：${it.localizedMessage}")

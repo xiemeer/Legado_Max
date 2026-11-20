@@ -646,8 +646,8 @@ class MainActivity :
     /**
      * 首次启动引导「所有文件访问权限」。
      *
-     * Android 11(R) 起访问 Download 目录需要 MANAGE_EXTERNAL_STORAGE。没有它时：
-     * - 已下载的漫画图片（Download/阅读器/...）读不到，本地命中恒为 0；
+     * Android 11(R) 起读取公共目录下的既有图片文件需要 MANAGE_EXTERNAL_STORAGE。没有它时：
+     * - 已下载的漫画图片（Pictures/阅读器/...）读不到，本地命中恒为 0；
      * - 卸载重装后 MediaStore 记录一并清空，又没有文件系统兜底，表现为"下载过却全没了"。
      * 这类问题只能靠用户手动授权解决，所以装完就引导一次，别等他用出问题再找原因。
      *

@@ -302,7 +302,7 @@ class ReadMangaViewModel(application: Application) : BaseViewModel(application) 
 
     /**
      * 导出本章图片：取当前漫画章节正文，复用 BookHelp 的图片导出（缓存优先 + 按序改名 + 内容去重），
-     * 导出到 Download/阅读器/<书源名>/<书名>/<章节名>/001.jpg…，并弹 Toast 反馈张数或失败原因。
+     * 导出到 Pictures/阅读器/<书源名>/<书名>/<章节名>/001.jpg…，并弹 Toast 反馈张数或失败原因。
      */
     fun exportChapterImages() {
         val book = ReadManga.book ?: return
@@ -326,7 +326,7 @@ class ReadMangaViewModel(application: Application) : BaseViewModel(application) 
             when {
                 total < 0 -> context.toastOnUi("本章内容尚未缓存，请先翻看本章")
                 total == 0 -> context.toastOnUi("本章没有图片")
-                else -> context.toastOnUi("已导出本章图片：$total 张\nDownload/阅读器/…")
+                else -> context.toastOnUi("已导出本章图片：$total 张\nPictures/阅读器/…")
             }
         }.onError {
             context.toastOnUi("导出失败：${it.localizedMessage}")

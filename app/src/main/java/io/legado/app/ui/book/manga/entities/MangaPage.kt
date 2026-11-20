@@ -9,7 +9,7 @@ data class MangaPage(
     val mChapterName: String = "",//章节名称
 ) : BaseMangaPage {
     /**
-     * Download/阅读器 目录下该图已导出的本地路径或 Content URI；为空表示无本地副本，按原方案处理。
+     * Pictures/阅读器 目录下该图已导出的本地路径或 Content URI；为空表示无本地副本，按原方案处理。
      * 故意放在类体（非主构造），不参与 data class 的 equals/hashCode，避免影响列表差分与复用判定。
      */
     var localPath: String? = null
