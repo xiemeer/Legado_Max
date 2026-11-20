@@ -76,8 +76,9 @@ object BookHelp {
     private const val cacheFolderName = "book_cache"
     private const val cacheImageFolderName = "images"
     private const val cacheEpubFolderName = "epub"
-    /** 章节图片清单文件名：非数字前缀，不会被按编号解析成图片。 */
-    private const val MANIFEST_NAME = "manifest.json"
+    /** 章节图片清单存应用私有目录：系统图片集合只接收图片类型，公共 Pictures 目录放不了 json。 */
+    private fun chapterManifestFile(relative: String): File =
+        File(File(downloadDir, "chapter_image_manifest"), "${MD5Utils.md5Encode16(relative)}.json")
     private val downloadImages = ConcurrentHashMap<String, Mutex>()
 
     val cachePath = FileUtils.getPath(downloadDir, cacheFolderName)
@@ -295,7 +296,7 @@ object BookHelp {
 
     /**
      * 下载并保存单张图片。
-     * @param index 章节内图片序号（从 0 开始）；>=0 时同步导出一份到公共 Download 目录
+     * @param index 章节内图片序号（从 0 开始）；>=0 时同步导出一份到公共 Pictures 目录
      */
     suspend fun saveImage(
         bookSource: BookSource?,
@@ -341,7 +342,7 @@ object BookHelp {
                 }
             }
             bytes ?: return
-            // 导出到公共 Download/阅读器/<书源名>/<书名>/<章节>/<序号>.后缀（按章节内出现顺序编号）。
+            // 导出到公共 Pictures/阅读器/<书源名>/<书名>/<章节>/<序号>.后缀（按章节内出现顺序编号）。
             // 是否跳过由 writePublicImage 按"该编号文件是否已存在"决定，与图片内容无关。
             if (chapter != null && index >= 0) {
                 writePublicImage(
@@ -425,8 +426,8 @@ object BookHelp {
     }
 
     /**
-     * 把章节内第 index 张图片（从 0 开始）按 001/002/003…… 命名导出到公共 Download 目录：
-     *   Download/阅读器/<书源名>/<格式化书名>/<格式化章节名>/001.jpg
+     * 把章节内第 index 张图片（从 0 开始）按 001/002/003…… 命名导出到公共 Pictures 目录：
+     *   Pictures/阅读器/<书源名>/<格式化书名>/<格式化章节名>/001.jpg
      * 图片字节优先来自阅读器私有缓存（复用已下载的文件，按 MD5(src) 定位），仅在缓存缺失时才下载。
      * Android Q(29) 及以上走 MediaStore（绕开分区存储限制），以下走传统 File。
      * 任何异常/不支持都静默降级——绝不影响 App 自身的私有缓存与阅读体验。
@@ -444,32 +445,32 @@ object BookHelp {
             val suffix = getImageSuffix(src)
             val number = (index + 1).toString().padStart(3, '0')
             val name = "$number.$suffix"
-            // Download/阅读器/<书源名>/<书名>/<章节名>/
+            // Pictures/阅读器/<书源名>/<书名>/<章节名>/
             val relative =
                 "阅读器/${formatBookName(bookSourceName)}/${formatBookName(book.name)}/${formatChapterName(chapter.title)}"
             val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                writeToMediaStoreDownloads(number, name, relative, suffix, bytes)
+                writeToMediaStoreImages(number, name, relative, suffix, bytes)
             } else {
-                writeToFileDownloads(number, name, relative, bytes)
+                writeToFilePictures(number, name, relative, bytes)
             }
             if (!ok) {
-                AppLog.put("图片导出到 Download 失败（已降级为私有缓存） ${book.name} ${chapter.title}")
+                AppLog.put("图片导出到 Pictures 失败（已降级为私有缓存） ${book.name} ${chapter.title}")
             }
         } catch (e: Throwable) {
             AppLog.put(
-                "图片导出到 Download 失败（已降级为私有缓存） ${book.name} ${chapter.title}: ${e.localizedMessage}"
+                "图片导出到 Pictures 失败（已降级为私有缓存） ${book.name} ${chapter.title}: ${e.localizedMessage}"
             )
         }
     }
 
     @Suppress("NewApi")
-    private fun writeToFileDownloads(
+    private fun writeToFilePictures(
         number: String,
         name: String,
         relative: String,
         bytes: ByteArray
     ): Boolean {
-        val root = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val root = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
             ?: return false
         val dir = File(root, relative)
         if (!dir.exists() && !dir.mkdirs()) return false
@@ -484,7 +485,7 @@ object BookHelp {
     }
 
     @Suppress("NewApi")
-    private fun writeToMediaStoreDownloads(
+    private fun writeToMediaStoreImages(
         number: String,
         name: String,
         relative: String,
@@ -492,17 +493,17 @@ object BookHelp {
         bytes: ByteArray
     ): Boolean {
         val resolver = appCtx.contentResolver
-        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val relPath = Environment.DIRECTORY_DOWNLOADS + "/" + relative
+        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val relPath = Environment.DIRECTORY_PICTURES + "/" + relative
         // 仅按编号判存：目标文件夹已有 "<编号>.<任意图片后缀>" 即跳过，
         // 保留已有文件、不覆盖、不追加后缀；不比较图片内容。
         if (mediaStoreIndexExists(resolver, collection, number, relPath)) {
             return true
         }
         val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, name)
-            put(MediaStore.Downloads.MIME_TYPE, mimeForSuffix(suffix))
-            put(MediaStore.Downloads.RELATIVE_PATH, relPath)
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, mimeForSuffix(suffix))
+            put(MediaStore.Images.Media.RELATIVE_PATH, relPath)
         }
         val uri = resolver.insert(collection, values) ?: return false
         // 双保险：MediaStore 在 DISPLAY_NAME 撞名时会自动改成 001(1).jpg 这类带后缀名字。
@@ -534,12 +535,12 @@ object BookHelp {
         relPath: String
     ): Boolean {
         val selection =
-            "(${MediaStore.Downloads.RELATIVE_PATH} = ? OR ${MediaStore.Downloads.RELATIVE_PATH} = ?) " +
-                    "AND ${MediaStore.Downloads.DISPLAY_NAME} LIKE ?"
+            "(${MediaStore.Images.Media.RELATIVE_PATH} = ? OR ${MediaStore.Images.Media.RELATIVE_PATH} = ?) " +
+                    "AND ${MediaStore.Images.Media.DISPLAY_NAME} LIKE ?"
         return runCatching {
             resolver.query(
                 collection,
-                arrayOf(MediaStore.Downloads._ID),
+                arrayOf(MediaStore.Images.Media._ID),
                 selection,
                 arrayOf(relPath, "$relPath/", "$number.%"),
                 null
@@ -551,9 +552,9 @@ object BookHelp {
     @Suppress("NewApi")
     private fun mediaStoreDisplayName(resolver: ContentResolver, uri: Uri): String? =
         runCatching {
-            resolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)
+            resolver.query(uri, arrayOf(MediaStore.Images.Media.DISPLAY_NAME), null, null, null)
                 ?.use { cursor ->
-                    val col = cursor.getColumnIndex(MediaStore.Downloads.DISPLAY_NAME)
+                    val col = cursor.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
                     if (col >= 0 && cursor.moveToFirst()) cursor.getString(col) else null
                 }
         }.getOrDefault(null)
@@ -574,8 +575,8 @@ object BookHelp {
         "阅读器/${formatBookName(bookSourceName)}/${formatBookName(book.name)}/${formatChapterName(chapter.title)}"
 
     /**
-     * 导出收尾时写章节清单。清单文件名不含数字编号，不会干扰"按编号判存"的导出规则。
-     * 写失败只记日志，绝不影响已完成的图片导出。
+     * 导出收尾时写章节清单，供离线兜底还原图片 URL 序列。
+     * 清单存应用私有目录，不再混进公共图片文件夹；写失败只记日志，绝不影响已完成的图片导出。
      */
     suspend fun writeChapterManifest(
         book: Book,
@@ -594,50 +595,12 @@ object BookHelp {
         }.toString()
         val relative = chapterRelative(bookSourceName, book, chapter)
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                writeManifestToMediaStore(relative, json)
-            } else {
-                val root =
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                if (root != null) {
-                    val dir = File(root, relative)
-                    if ((dir.exists() || dir.mkdirs()) && dir.isDirectory) {
-                        File(dir, MANIFEST_NAME).writeText(json, Charsets.UTF_8)
-                    }
-                }
-            }
+            val file = chapterManifestFile(relative)
+            file.parentFile?.mkdirs()
+            file.writeText(json, Charsets.UTF_8)
         }.onFailure {
             if (it is CancellationException) throw it
             AppLog.put("写入章节图片清单失败 ${book.name} ${chapter.title}: ${it.localizedMessage}")
-        }
-    }
-
-    @Suppress("NewApi")
-    private fun writeManifestToMediaStore(relative: String, json: String) {
-        val resolver = appCtx.contentResolver
-        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val relPath = Environment.DIRECTORY_DOWNLOADS + "/" + relative
-        // 先删同名旧记录，避免系统自动加 (1) 后缀导致下次读不到最新清单
-        runCatching {
-            resolver.delete(
-                collection,
-                "${MediaStore.Downloads.DISPLAY_NAME} = ? AND " +
-                        "(${MediaStore.Downloads.RELATIVE_PATH} = ? OR ${MediaStore.Downloads.RELATIVE_PATH} = ?)",
-                arrayOf(MANIFEST_NAME, relPath, "$relPath/")
-            )
-        }
-        val values = ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, MANIFEST_NAME)
-            put(MediaStore.Downloads.MIME_TYPE, "application/json")
-            put(MediaStore.Downloads.RELATIVE_PATH, relPath)
-        }
-        val uri = resolver.insert(collection, values) ?: return
-        runCatching {
-            resolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-                ?: throw IOException("openOutputStream 返回空")
-        }.getOrElse {
-            runCatching { resolver.delete(uri, null, null) }
-            AppLog.put("写入章节图片清单失败（已忽略）: ${it.localizedMessage}")
         }
     }
 
@@ -649,14 +612,7 @@ object BookHelp {
     ): ChapterManifest? = withContext(IO) {
         val relative = chapterRelative(bookSourceName, book, chapter)
         val text = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                readManifestFromMediaStore(relative)
-            } else {
-                val root =
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                val file = root?.let { File(it, "$relative/$MANIFEST_NAME") }
-                if (file != null && file.isFile) file.readText(Charsets.UTF_8) else null
-            }
+            chapterManifestFile(relative).takeIf { it.isFile }?.readText(Charsets.UTF_8)
         }.getOrElse {
             if (it is CancellationException) throw it
             AppLog.put("读取章节图片清单失败 ${book.name} ${chapter.title}: ${it.localizedMessage}")
@@ -683,26 +639,6 @@ object BookHelp {
         }
     }
 
-    @Suppress("NewApi")
-    private fun readManifestFromMediaStore(relative: String): String? {
-        val resolver = appCtx.contentResolver
-        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val relPath = Environment.DIRECTORY_DOWNLOADS + "/" + relative
-        return resolver.query(
-            collection,
-            arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME),
-            "${MediaStore.Downloads.DISPLAY_NAME} LIKE ? AND " +
-                    "(${MediaStore.Downloads.RELATIVE_PATH} = ? OR ${MediaStore.Downloads.RELATIVE_PATH} = ?)",
-            arrayOf("manifest%.json", relPath, "$relPath/"),
-            "${MediaStore.Downloads._ID} DESC"
-        )?.use { cursor ->
-            val idCol = cursor.getColumnIndex(MediaStore.Downloads._ID)
-            if (idCol < 0 || !cursor.moveToFirst()) return@use null
-            val uri = ContentUris.withAppendedId(collection, cursor.getLong(idCol))
-            resolver.openInputStream(uri)?.use { it.readBytes() }?.toString(Charsets.UTF_8)
-        }
-    }
-
     /**
      * 整书一次扫描：返回 "格式化章节名 -> 已导出图片数"，供章节目录显示独立的「已下载」标记。
      * 性能红线：绝不逐章查询；Q+ 每个候选书源名只做一次 RELATIVE_PATH 前缀查询，Q- 只 listFiles 一次书目录。
@@ -717,20 +653,20 @@ object BookHelp {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                         val resolver = appCtx.contentResolver
                         val collection =
-                            MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                        val relPrefix = "${Environment.DIRECTORY_DOWNLOADS}/$prefix/"
+                            MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                        val relPrefix = "${Environment.DIRECTORY_PICTURES}/$prefix/"
                         resolver.query(
                             collection,
                             arrayOf(
-                                MediaStore.Downloads.RELATIVE_PATH,
-                                MediaStore.Downloads.DISPLAY_NAME
+                                MediaStore.Images.Media.RELATIVE_PATH,
+                                MediaStore.Images.Media.DISPLAY_NAME
                             ),
-                            "${MediaStore.Downloads.RELATIVE_PATH} LIKE ?",
+                            "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?",
                             arrayOf("$relPrefix%"),
                             null
                         )?.use { cursor ->
-                            val relCol = cursor.getColumnIndex(MediaStore.Downloads.RELATIVE_PATH)
-                            val nameCol = cursor.getColumnIndex(MediaStore.Downloads.DISPLAY_NAME)
+                            val relCol = cursor.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
+                            val nameCol = cursor.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
                             while (cursor.moveToNext()) {
                                 val rel =
                                     (if (relCol >= 0) cursor.getString(relCol) else null) ?: continue
@@ -747,7 +683,7 @@ object BookHelp {
                         }
                     } else {
                         val root = Environment
-                            .getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                            .getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
                         if (root != null) {
                             File(root, prefix).listFiles()?.forEach { dir ->
                                 if (!dir.isDirectory) return@forEach
@@ -828,7 +764,7 @@ object BookHelp {
     }
 
     /**
-     * 查找本章在公共 Download/阅读器 目录下已导出的图片，返回 "章节内图片序号(index, 0 基) -> 本地路径/Content URI"。
+     * 查找本章在公共 Pictures/阅读器 目录下已导出的图片，返回 "章节内图片序号(index, 0 基) -> 本地路径/Content URI"。
      * 仅在打开漫画章节时调用一次：Q+ 做一次 MediaStore 查询、Q- 做一次 listFiles，均为 O(1)，不阻塞主线程。
      * 编号规则与导出一致：第 index 张图对应文件名 "<index+1>.<任意后缀>"（如 001.jpg）。
      * 历史残留的 "001(1).jpg" 等带后缀文件因编号解析失败被忽略，安全降级为原网络加载。
@@ -846,19 +782,19 @@ object BookHelp {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val resolver = appCtx.contentResolver
                 val collection =
-                    MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                val relPath = Environment.DIRECTORY_DOWNLOADS + "/" + relative
+                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                val relPath = Environment.DIRECTORY_PICTURES + "/" + relative
                 val selection =
-                    "(${MediaStore.Downloads.RELATIVE_PATH} = ? OR ${MediaStore.Downloads.RELATIVE_PATH} = ?)"
+                    "(${MediaStore.Images.Media.RELATIVE_PATH} = ? OR ${MediaStore.Images.Media.RELATIVE_PATH} = ?)"
                 resolver.query(
                     collection,
-                    arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME),
+                    arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME),
                     selection,
                     arrayOf(relPath, "$relPath/"),
                     null
                 )?.use { cursor ->
-                    val idCol = cursor.getColumnIndex(MediaStore.Downloads._ID)
-                    val nameCol = cursor.getColumnIndex(MediaStore.Downloads.DISPLAY_NAME)
+                    val idCol = cursor.getColumnIndex(MediaStore.Images.Media._ID)
+                    val nameCol = cursor.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
                     while (cursor.moveToNext()) {
                         val name = if (nameCol >= 0) cursor.getString(nameCol) else null
                         if (name.isNullOrEmpty()) continue
@@ -871,7 +807,7 @@ object BookHelp {
                 }
             } else {
                 val root =
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
                         ?: return@withContext result
                 val dir = File(root, relative)
                 dir.listFiles()?.forEach { f ->
@@ -889,7 +825,7 @@ object BookHelp {
     }
 
     /**
-     * 把公共 Download 目录里已导出的本地图片导入到阅读器私有缓存（book_cache/.../images/<MD5(src)>）。
+     * 把公共 Pictures 目录里已导出的本地图片导入到阅读器私有缓存（book_cache/.../images/<MD5(src)>）。
      * 导入成功后，渲染层按原逻辑从私有缓存命中加载，零网络、零重复下载。
      * 仅当私有缓存尚不存在该图时才读本地文件；本地文件读取失败则静默降级，由上层继续走网络下载。
      */
@@ -919,7 +855,7 @@ object BookHelp {
     /** 章节级本地图准备结果，供上层做"全章就绪"提示与预加载复用。 */
     data class ChapterImagePrepare(
         val total: Int,                       // 本章图片总数
-        val localHit: Int,                    // Download 目录中命中并尝试导入的张数
+        val localHit: Int,                    // Pictures 目录中命中并尝试导入的张数
         val imported: Int,                    // 本次成功导入私有缓存的张数
         val ready: Int,                       // 私有缓存中已就绪（存在且非空）的张数
         val readyPaths: Map<String, String>   // src -> 私有缓存文件绝对路径
@@ -934,8 +870,8 @@ object BookHelp {
             ?: "未知书源"
 
     /**
-     * 章节内容就绪时一次性准备本章图片（**这是"Download 已下载优先"的真正接入点**）：
-     * 1) 一次查询 Download/阅读器 下本章已导出的本地图（编号 -> 路径/URI）；
+     * 章节内容就绪时一次性准备本章图片（**这是"Pictures 已下载优先"的真正接入点**）：
+     * 1) 一次查询 Pictures/阅读器 下本章已导出的本地图（编号 -> 路径/URI）；
      * 2) 按正文 <img> 序列编号对齐，把命中的本地图批量导入私有缓存；
      * 3) 统计每张图的私有缓存文件是否就绪，返回给上层用于全章就绪提示与预加载。
      *
@@ -963,7 +899,7 @@ object BookHelp {
         val localMap = knownLocalMap
             ?: findLocalImagesWithCandidates(book, chapter, bookSourceName)
         val expectDir =
-            "Download/阅读器/${formatBookName(bookSourceName)}/${formatBookName(book.name)}/${formatChapterName(chapter.title)}"
+            "Pictures/阅读器/${formatBookName(bookSourceName)}/${formatBookName(book.name)}/${formatChapterName(chapter.title)}"
 
         var localHit = 0
         var imported = 0

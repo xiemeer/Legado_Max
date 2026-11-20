@@ -12,7 +12,6 @@ import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.storage.Backup
 import io.legado.app.help.storage.BackupCrypto
-import io.legado.app.help.storage.BackupManifest
 import io.legado.app.help.storage.Restore
 import io.legado.app.help.storage.RestorePolicy
 import io.legado.app.lib.webdav.Authorization
@@ -281,14 +280,8 @@ object AppWebDav {
     suspend fun backUpWebDav(fileName: String) {
         if (!NetworkUtils.isAvailable()) return
         val authorization = authorization ?: return
-        val manifest = BackupManifest.read(File(Backup.backupPath, BackupManifest.FILE_NAME))
-        // 内容签名与云端最新备份一致时跳过上传（典型场景：数据没有变化的重复备份）
-        val unchanged = manifest != null &&
-            runCatching { latestManifestSignature() }.getOrNull() == manifest.contentSignature()
-        if (unchanged) {
-            AppLog.put("备份内容未变化，跳过云端上传")
-            return
-        }
+        // 不再做「内容未变化跳过上传」判断：该判断依赖云端旁挂的
+        // <zip名>.manifest.json，会额外产生一个小文件。现在每次备份直接上传 zip。
         val zipFile = File(Backup.zipFilePath)
         var uploadFile = zipFile
         var encryptedTemp: File? = null
@@ -305,7 +298,6 @@ object AppWebDav {
             }
             val putUrl = "$rootWebDavUrl$fileName"
             WebDav(putUrl, authorization).upload(uploadFile)
-            manifest?.let { uploadManifest(fileName, it) }
         } finally {
             encryptedTemp?.let { FileUtils.delete(it.absolutePath) }
         }
@@ -313,35 +305,9 @@ object AppWebDav {
     }
 
     /**
-     * 单独上传清单小文件，供下次备份做增量判断与恢复前摘要展示。
-     */
-    private suspend fun uploadManifest(zipFileName: String, manifest: BackupManifest) {
-        val authorization = authorization ?: return
-        val name = "$zipFileName.manifest.json"
-        WebDav(rootWebDavUrl + name, authorization)
-            .upload(GSON.toJson(manifest).toByteArray(), "application/json")
-    }
-
-    /**
-     * 读取云端最新的清单签名；无清单（旧版本上传）时返回 null。
-     */
-    private suspend fun latestManifestSignature(): String? {
-        val authorization = authorization ?: return null
-        if (!NetworkUtils.isAvailable()) return null
-        val deviceName = AppConfig.webDavDeviceName?.takeIf { it.isNotBlank() }
-        val latest = WebDav(rootWebDavUrl, authorization).listFiles()
-            .filter { it.displayName.startsWith("backup") && it.displayName.endsWith(".manifest.json") }
-            // 只和本设备的备份比较，避免另一台设备内容相同导致本设备跳过上传
-            .filter { deviceName == null || it.displayName.contains(deviceName) }
-            .maxByOrNull { it.lastModify }
-            ?: return null
-        val bytes = WebDav(rootWebDavUrl + latest.displayName, authorization).download()
-        return GSON.fromJsonObject<BackupManifest>(String(bytes)).getOrNull()?.contentSignature()
-    }
-
-    /**
      * 按设备名清理云端旧备份，保留最近 [AppConfig.backupKeepCount] 份。
      * 固定名（backup-latest-*）永不删除。
+     * 除 .zip 外也一并清理旧版本遗留的 .manifest.json 旁挂文件。
      */
     private suspend fun cleanupOldBackups() {
         val keep = AppConfig.backupKeepCount

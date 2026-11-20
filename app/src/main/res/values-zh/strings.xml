@@ -2732,7 +2732,7 @@
     <string name="video_double_tap_resume">继续播放</string>
     <!-- 所有文件访问权限引导（首次启动） -->
     <string name="all_files_access_title">开启「所有文件访问权限」</string>
-    <string name="all_files_access_message">阅读器需要读取 Download 目录下已下载的漫画图片与导出文件。若未授予「所有文件访问权限」，重装后已下载的内容将无法识别。也可以稍后在系统设置中开启。</string>
+    <string name="all_files_access_message">阅读器需要读取 Pictures 目录下已下载的漫画图片与导出文件。若未授予「所有文件访问权限」，重装后已下载的内容将无法识别。也可以稍后在系统设置中开启。</string>
     <string name="all_files_access_go">去开启</string>
     <string name="all_files_access_later">以后再说</string>
     <!-- 书架：按标签搜索 -->

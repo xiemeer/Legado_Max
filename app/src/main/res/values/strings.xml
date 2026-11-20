@@ -2748,7 +2748,7 @@ Night: %5$s / %6$s / %7$s / %8$s</string>
     <string name="video_double_tap_resume">Playing</string>
     <!-- 所有文件访问权限引导（首次启动） -->
     <string name="all_files_access_title">Allow access to all files</string>
-    <string name="all_files_access_message">To read downloaded manga images and exported files under the Download folder, this app needs the \"All files access\" permission. Without it, downloaded content cannot be found after reinstalling. You can grant it later in system settings.</string>
+    <string name="all_files_access_message">To read downloaded manga images and exported files under the Pictures folder, this app needs the \"All files access\" permission. Without it, downloaded content cannot be found after reinstalling. You can grant it later in system settings.</string>
     <string name="all_files_access_go">Grant now</string>
     <string name="all_files_access_later">Later</string>
     <!-- 书架：按标签搜索 -->
