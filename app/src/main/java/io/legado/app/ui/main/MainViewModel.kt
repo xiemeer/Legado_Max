@@ -57,6 +57,8 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
     private val onUpTocBooks = ConcurrentHashMap.newKeySet<String>()
     private val eventListenerSource = ConcurrentHashMap<BookSource, Boolean>()
     private val sourceSemaphores = ConcurrentHashMap<String, Semaphore>()
+    // 分组刷新 / 下拉刷新需要顺带更新简介，按 bookUrl 打标记，由 updateToc 消费
+    private val introRefreshBooks = ConcurrentHashMap.newKeySet<String>()
     val onUpBooksLiveData = MutableLiveData<Int>()
     private var upTocJob: Job? = null
     private var cacheBookJob: Job? = null
@@ -104,7 +106,8 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
 
     fun upAllBookToc() {
         execute {
-            addToWaitUp(appDb.bookDao.hasUpdateBooks, AppConfig.onlyUpdateRead)
+            // 开机自动刷新只更新目录/封面，不更新简介
+            addToWaitUp(appDb.bookDao.hasUpdateBooks, AppConfig.onlyUpdateRead, refreshIntro = false)
         }
     }
 
@@ -122,21 +125,26 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
         }
     }
 
-    fun upToc(books: List<Book>, onlyUpdateRead: Boolean) {
+    fun upToc(books: List<Book>, onlyUpdateRead: Boolean, refreshIntro: Boolean = false) {
         execute(context = upTocPool) {
             books.filter {
                 !it.isLocal && it.canUpdate
             }.let {
-                addToWaitUp(it, onlyUpdateRead)
+                addToWaitUp(it, onlyUpdateRead, refreshIntro)
             }
         }
     }
 
     @Synchronized
-    private fun addToWaitUp(books: List<Book>, onlyUpdateRead: Boolean) {
+    private fun addToWaitUp(books: List<Book>, onlyUpdateRead: Boolean, refreshIntro: Boolean) {
         val addedBooks = mutableListOf<Book>()
         books.forEach { book ->
             if (onlyUpdateRead && book.getUnreadChapterNum() > 0) return@forEach
+            if (refreshIntro && !onUpTocBooks.contains(book.bookUrl)) {
+                // 分组菜单 / 下拉刷新：标记本次需要顺带更新简介的书，updateToc 里消费。
+                // 正在更新中的书本次来不及处理，跳过以免标记残留到下一轮自动刷新。
+                introRefreshBooks.add(book.bookUrl)
+            }
             if (!waitUpTocBooks.contains(book.bookUrl) && !onUpTocBooks.contains(book.bookUrl)) {
                 waitUpTocBooks.add(book.bookUrl)
                 addedBooks.add(book)
@@ -174,6 +182,8 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
                     startUpTocJob()
                 } else {
                     logUpdate("✨ 更新完成：所有书籍更新任务已完成")
+                    // 队列已清空，清掉未被消费的简介标记，避免影响下一轮自动刷新
+                    introRefreshBooks.clear()
                 }
                 if (it == null && cacheBookJob == null && !CacheBookService.isRun) {
                     logUpdate("📖 开始缓存：准备缓存章节内容")
@@ -186,6 +196,8 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
     }
 
     private suspend fun updateToc(bookUrl: String) {
+        // 先取出并消费标记，后面的提前 return 也不会留下残留
+        val refreshIntro = introRefreshBooks.remove(bookUrl)
         val book = appDb.bookDao.getBook(bookUrl) ?: return
         val source = appDb.bookSourceDao.getBookSource(book.origin)
         if (source == null) {
@@ -217,13 +229,17 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
                 val oldBook = book.copy()
                 if (book.tocUrl.isBlank()) {
                     WebBook.getBookInfoAwait(source, book)
+                    if (!refreshIntro) {
+                        // 自动刷新沿用旧逻辑用详情页取目录，但不改动简介
+                        book.intro = oldBook.intro
+                    }
                 } else {
                     WebBook.runPreUpdateJs(source, book)
                 }
                 val toc = WebBook.getChapterListAwait(source, book).getOrThrow()
-                // 目录刷新只请求 tocUrl，而封面规则在详情页，常规批量更新永远不会刷新封面。
-                // 单独解析一次详情页，只把 coverUrl 写回，失败不影响本次目录更新结果。
-                refreshCover(source, book)
+                // 目录刷新只请求 tocUrl，而封面 / 简介规则都在详情页。
+                // 单独解析一次详情页，按需写回封面与简介；失败不影响本次目录更新结果。
+                refreshBookInfo(source, book, refreshIntro)
                 book.sync(oldBook)
                 book.removeType(BookType.updateError)
                 if (book.bookUrl == bookUrl) {
@@ -252,36 +268,53 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
     }
 
     /**
-     * 批量更新目录时顺带刷新封面。
+     * 批量更新目录时顺带刷新详情页字段（封面 + 按需简介）。
      *
-     * 封面来自详情页的 ruleBookInfo.coverUrl（BookInfo.analyzeBookInfo），
-     * 而 updateToc 只有 tocUrl 为空时才会请求详情页，所以绝大多数在架书的封面
-     * 长期不会随批量更新刷新。这里用副本单独走一次详情解析：
-     * - 副本隔离：详情解析会改书名/作者/简介/分类/tocUrl/type，只取 coverUrl 写回；
+     * 封面与简介都来自详情页的 ruleBookInfo（BookInfo.analyzeBookInfo），
+     * 而 updateToc 只有 tocUrl 为空时才会请求详情页，所以绝大多数在架书
+     * 的封面/简介长期停留在加入书架时的旧值。这里用副本单独走一次详情解析：
+     * - 副本隔离：详情解析会改书名/作者/简介/分类/tocUrl/type，只取需要的字段写回；
      * - 强制网络：清掉 infoHtml 缓存，否则解析的是加书架时的旧页面；
-     * - 单列语义：只改内存中的 coverUrl，由后面的 bookDao.update/replace 一并落库；
-     * - 失败静默：封面拉不到不影响目录更新成功，也不标记 updateError。
+     * - 单列语义：只改内存中的字段，由后面的 bookDao.update/replace 一并落库；
+     * - 失败静默：拉不到不影响目录更新成功，也不标记 updateError。
+     *
+     * @param refreshIntro 仅分组刷新 / 下拉刷新传 true；开机自动刷新不更新简介
      */
-    private suspend fun refreshCover(source: BookSource, book: Book) {
-        // 用户自定义封面优先展示，刷新 coverUrl 看不到效果，跳过省一次请求。
-        if (!book.customCoverUrl.isNullOrBlank()) return
-        // 书源没配封面规则，请求详情页也解析不出封面。
-        if (source.getBookInfoRule().coverUrl.isNullOrBlank()) return
+    private suspend fun refreshBookInfo(source: BookSource, book: Book, refreshIntro: Boolean) {
+        val infoRule = source.getBookInfoRule()
+        // 封面：用户自定义封面（含 localCover: 本地封面）优先展示，刷新看不到效果就跳过
+        val needCover = book.customCoverUrl.isNullOrEmpty() && !infoRule.coverUrl.isNullOrBlank()
+        // 简介：仅手动刷新开启；用户手动编辑过的简介不覆盖；书源没配简介规则也跳过
+        val needIntro = refreshIntro
+                && book.customIntro.isNullOrEmpty()
+                && !infoRule.intro.isNullOrBlank()
+        if (!needCover && !needIntro) return
         kotlin.runCatching {
             val probe = book.copy().apply {
                 infoHtml = null
             }
             WebBook.getBookInfoAwait(source, probe, canReName = false)
-            val newCover = probe.coverUrl
-            if (!newCover.isNullOrBlank() && newCover != book.coverUrl) {
-                book.coverUrl = newCover
-                logUpdate("🖼️ 封面已更新《${book.name}》", verbose = true)
+            if (needCover) {
+                val newCover = probe.coverUrl
+                if (!newCover.isNullOrBlank() && newCover != book.coverUrl) {
+                    book.coverUrl = newCover
+                    logUpdate("🖼️ 封面已更新《${book.name}》", verbose = true)
+                }
+            }
+            if (needIntro) {
+                // analyzeBookInfo 仅在解析出非空内容时写 intro，
+                // <usehtml>/<md>/<useweb> 等格式前缀会原样保留，直接写回即可。
+                val newIntro = probe.intro
+                if (!newIntro.isNullOrBlank() && newIntro != book.intro) {
+                    book.intro = newIntro
+                    logUpdate("📝 简介已更新《${book.name}》", verbose = true)
+                }
             }
         }.onFailure {
             // 协程取消要正常传播，不能当成普通失败吞掉。
             currentCoroutineContext().ensureActive()
             logUpdate(
-                "⚠️ 封面更新失败《${book.name}》：${it.localizedMessage}",
+                "⚠️ 详情页字段更新失败《${book.name}》：${it.localizedMessage}",
                 verbose = true
             )
         }

@@ -137,7 +137,7 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
         binding.refreshLayout.setOnChildScrollUpCallback { _, _ -> canScrollBackward }
         binding.refreshLayout.setOnRefreshListener {
             binding.refreshLayout.isRefreshing = false
-            activityViewModel.upToc(getBooks(), onlyUpdateRead)
+            activityViewModel.upToc(getBooks(), onlyUpdateRead, refreshIntro = true)
         }
         binding.composeBookshelf.setViewCompositionStrategy(
             ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed

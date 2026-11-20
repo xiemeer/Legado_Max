@@ -118,7 +118,7 @@ abstract class BaseBookshelfFragment(layoutId: Int) :
             R.id.menu_remote -> startActivity<RemoteBookActivity>()
             R.id.menu_search -> startActivity<SearchActivity>()
             R.id.menu_tag_search -> showTagSearchAlert()
-            R.id.menu_update_toc -> activityViewModel.upToc(books, onlyUpdateRead)
+            R.id.menu_update_toc -> activityViewModel.upToc(books, onlyUpdateRead, refreshIntro = true)
             R.id.menu_bookshelf_layout -> configBookshelf()
             R.id.menu_group_manage -> showDialogFragment<GroupManageDialog>()
             R.id.menu_tag_manage -> startActivity<BookshelfTagManageActivity> {
