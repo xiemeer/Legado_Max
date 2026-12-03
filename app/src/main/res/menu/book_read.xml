@@ -32,6 +32,11 @@
             android:title="@string/txt_toc_rule"
             android:visible="false"
             app:showAsAction="always" />
+
+        <item
+            android:id="@+id/menu_txt_replace"
+            android:title="@string/txt_replace"
+            app:showAsAction="never" />
     </group>
 
     <group android:id="@+id/menu_group_local">

@@ -99,6 +99,7 @@ import io.legado.app.model.SourceCallBack
 import io.legado.app.ui.book.source.edit.BookSourceEditActivity
 import io.legado.app.ui.book.toc.TocActivityResult
 import io.legado.app.ui.book.toc.rule.TxtTocRuleDialog
+import io.legado.app.ui.book.txtreplace.TxtReplaceActivity
 import io.legado.app.ui.browser.WebViewActivity
 import io.legado.app.ui.dict.DictDialog
 import io.legado.app.ui.file.HandleFileContract
@@ -683,6 +684,10 @@ class ReadBookActivity :
             R.id.menu_toc_regex -> showDialogFragment(
                 TxtTocRuleDialog(ReadBook.book?.tocUrl),
             )
+
+            R.id.menu_txt_replace -> ReadBook.book?.let {
+                if (it.isLocalTxt) TxtReplaceActivity.start(this, it.bookUrl)
+            }
 
             R.id.menu_reverse_content -> ReadBook.book?.let {
                 viewModel.reverseContent(it)

@@ -441,6 +441,11 @@
             android:name=".ui.config.coverhtml.CoverHtmlActivity"
             android:configChanges="orientation|screenSize"
             android:hardwareAccelerated="true" />
+        <!-- 本地 TXT 批量替换 -->
+        <activity
+            android:name=".ui.book.txtreplace.TxtReplaceActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
         <!-- 直链上传配置 -->
         <activity
             android:name=".ui.config.covergallery.CoverGalleryActivity"
