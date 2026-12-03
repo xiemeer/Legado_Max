@@ -24,6 +24,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -55,6 +56,7 @@ fun TxtReplaceScreen(
     onToggleDotAll: () -> Unit,
     onPreview: () -> Unit,
     onSave: () -> Unit,
+    onApplySuggestion: () -> Unit,
 ) {
     AppScaffold(
         topBar = {
@@ -146,6 +148,13 @@ fun TxtReplaceScreen(
                 )
             }
 
+            Text(
+                text = stringResource(R.string.txt_replace_source_tip),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
+            )
+
             Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                 OutlinedTextField(
                     value = state.find,
@@ -229,6 +238,19 @@ fun TxtReplaceScreen(
                             .padding(start = 12.dp)
                             .weight(1f)
                     )
+                }
+                if (state.hint != null) {
+                    Text(
+                        text = state.hint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                    if (state.suggestion != null) {
+                        TextButton(onClick = onApplySuggestion) {
+                            Text(stringResource(R.string.txt_replace_try_suggestion))
+                        }
+                    }
                 }
                 if (state.savedCount != null) {
                     Text(

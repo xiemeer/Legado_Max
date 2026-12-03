@@ -129,6 +129,8 @@ class TocActivity : VMBaseActivity<ActivityChapterListBinding, TocViewModel>(),
             AppConfig.tocCollapseVolumeName
         menu.findItem(R.id.menu_show_full_chapter_name)?.isChecked =
             AppConfig.tocShowFullChapterName
+        menu.findItem(R.id.menu_show_chapter_index)?.isChecked =
+            AppConfig.tocShowChapterIndex
         menu.findItem(R.id.menu_split_long_chapter)?.isChecked =
             viewModel.bookData.value?.getSplitLongChapter() == true
         return super.onMenuOpened(featureId, menu)
@@ -174,6 +176,11 @@ class TocActivity : VMBaseActivity<ActivityChapterListBinding, TocViewModel>(),
 
             R.id.menu_show_full_chapter_name -> {
                 AppConfig.tocShowFullChapterName = !item.isChecked
+                viewModel.upChapterListAdapter()
+            }
+
+            R.id.menu_show_chapter_index -> {
+                AppConfig.tocShowChapterIndex = !item.isChecked
                 viewModel.upChapterListAdapter()
             }
 

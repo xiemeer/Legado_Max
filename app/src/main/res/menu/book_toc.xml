@@ -60,6 +60,12 @@
             android:title="@string/show_full_chapter_name"
             app:showAsAction="never" />
 
+        <item
+            android:id="@+id/menu_show_chapter_index"
+            android:checkable="true"
+            android:title="@string/show_chapter_index"
+            app:showAsAction="never" />
+
     </group>
 
     <group

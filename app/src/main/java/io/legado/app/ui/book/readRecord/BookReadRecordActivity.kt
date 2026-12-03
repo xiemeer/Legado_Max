@@ -71,22 +71,22 @@ class BookReadRecordActivity : BaseComposeActivity() {
 
     companion object {
         const val EXTRA_BOOK_NAME = "bookName"
-        const val EXTRA_BOOK_AUTHOR = "bookAuthor"
+        const val EXTRA_BOOK_URL = "bookUrl"
     }
 
     private var bookName: String = ""
-    private var bookAuthor: String = ""
+    private var bookUrl: String = ""
 
     override fun onActivityCreated(savedInstanceState: Bundle?) {
         bookName = intent.getStringExtra(EXTRA_BOOK_NAME).orEmpty()
-        bookAuthor = intent.getStringExtra(EXTRA_BOOK_AUTHOR).orEmpty()
+        bookUrl = intent.getStringExtra(EXTRA_BOOK_URL).orEmpty()
     }
 
     @Composable
     override fun ComposeContent() {
         BookReadRecordScreen(
             bookName = bookName,
-            bookAuthor = bookAuthor,
+            bookUrl = bookUrl,
             onBackClick = { finish() }
         )
     }
@@ -96,19 +96,19 @@ class BookReadRecordActivity : BaseComposeActivity() {
 @Composable
 fun BookReadRecordScreen(
     bookName: String,
-    bookAuthor: String,
+    bookUrl: String,
     onBackClick: () -> Unit
 ) {
     val repository = remember { ReadRecordRepository(appDb.readRecordDao) }
 
     // 时间线口径：按天分组 + 合并碎片会话（与阅读记录页时间线视图一致），
     // 避免翻页高频上报产生的同一秒内多条记录直接展示
-    val timelineDays = repository.getBookTimelineDays(bookName, bookAuthor)
+    val timelineDays = repository.getBookTimelineDays(bookUrl)
         .collectAsStateWithLifecycle(emptyList())
         .value
 
     // SQL 聚合：总阅读时间
-    val totalReadTime = repository.getBookReadTime(bookName, bookAuthor)
+    val totalReadTime = repository.getBookReadTime(bookUrl)
         .collectAsStateWithLifecycle(0L)
         .value
 

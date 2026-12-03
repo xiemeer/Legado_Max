@@ -148,6 +148,7 @@ object ReadManga : CoroutineScope by MainScope() {
         readStartTime = now
         ReadSessionRecorder.onReadTick(
             deviceId = AppConst.androidId,
+            bookUrl = book.bookUrl,
             bookName = book.name,
             bookAuthor = book.author,
             chapterTitle = book.durChapterTitle.orEmpty(),
@@ -172,6 +173,7 @@ object ReadManga : CoroutineScope by MainScope() {
         readStartTime = now
         ReadSessionRecorder.onReadStart(
             deviceId = AppConst.androidId,
+            bookUrl = book.bookUrl,
             bookName = book.name,
             bookAuthor = book.author,
             chapterTitle = book.durChapterTitle.orEmpty(),

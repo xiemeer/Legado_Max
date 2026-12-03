@@ -36,7 +36,30 @@ object TxtReplaceEngine {
         val truncated: Boolean get() = total > hits.size
     }
 
+    enum class DiagnosticKind {
+        /** 查找串首尾混进了排版空白或零宽字符（阅读页会给段落加缩进） */
+        INVISIBLE_EDGE,
+
+        /** 肉眼看一样但码点不同，如 · U+00B7 / ・ U+30FB、： U+FF1A / : U+003A */
+        CHAR_FORM,
+
+        /** 找不到完整串，但能找到开头，把附近原文列出来供用户比对 */
+        NEARBY,
+
+        /** 确实没有，没有任何近似线索 */
+        NONE,
+    }
+
+    data class Diagnostic(
+        val kind: DiagnosticKind,
+        val suggestion: String? = null,
+        val detail: String = "",
+    )
+
     private const val SNIPPET_MAX = 60
+
+    /** 净化替换是最常见的「看着有、搜不到」原因，零命中时始终提醒一次 */
+    private const val RULE_TIP_HINT = "若阅读页开启了净化/替换规则，复制来的文字可能与原文不同"
 
     /**
      * 编译查找表达式。
@@ -112,6 +135,104 @@ object TxtReplaceEngine {
         sb.append(text, last, text.length)
         return sb.toString()
     }
+
+    /**
+     * 零命中时诊断「为什么肉眼看着一样却搜不到」。
+     *
+     * 阅读页显示的正文并不是 txt 原文：它会加段首缩进、逐行 trim、跑用户净化规则、
+     * 简繁转换，还会把 U+00A0 换成普通空格。用户从阅读页长按复制再去整文件替换，
+     * 查找串里就可能带着排版空白或已被改写的字符。这里依次试探三种最常见的原因，
+     * 只在预览为 0 时调用，不参与真正的匹配与替换。
+     */
+    fun diagnose(text: String, find: String, options: Options): Diagnostic {
+        if (find.isEmpty()) return Diagnostic(DiagnosticKind.NONE)
+
+        // ① 首尾排版空白 / 零宽字符：最常见，复制段落时把「　　」缩进一起带过来了
+        val trimmed = find.trim { isInvisible(it) }
+        if (trimmed.isNotEmpty() && trimmed != find && matches(trimmed, options, text)) {
+            return Diagnostic(
+                DiagnosticKind.INVISIBLE_EDGE,
+                trimmed,
+                "查找内容首尾带有排版空白或不可见字符，文件里实际是「$trimmed」",
+            )
+        }
+        val probe = if (trimmed.isEmpty()) find else trimmed
+
+        // ② 字形相近但码点不同：· / ・ / • 、： / : 在手机上几乎看不出差别
+        val loose = loosePattern(probe)
+        val matcher = runCatching { loose.matcher(text) }.getOrNull()
+        if (matcher != null && matcher.find()) {
+            val actual = matcher.group()
+            if (actual != find && actual != probe) {
+                return Diagnostic(
+                    DiagnosticKind.CHAR_FORM,
+                    actual,
+                    "文件里是「$actual」(${codePoints(actual)})，输入的是「$find」(${codePoints(find)})，字形相近但码点不同",
+                )
+            }
+        }
+
+        // ③ 连近似串都没有：把含开头字符的原文片段亮出来，让用户直接比对并复制
+        val head = probe.take(2)
+        val index = if (head.isEmpty()) -1 else text.indexOf(head)
+        if (index >= 0) {
+            val from = maxOf(0, index - 10)
+            val to = minOf(text.length, index + head.length + 24)
+            return Diagnostic(
+                DiagnosticKind.NEARBY,
+                null,
+                "文件中相近的内容：「${snippet(text.substring(from, to))}」；输入码点：${codePoints(find)}。$RULE_TIP_HINT",
+            )
+        }
+        return Diagnostic(DiagnosticKind.NONE, null, RULE_TIP_HINT)
+    }
+
+    private fun matches(find: String, options: Options, text: String): Boolean =
+        runCatching { buildPattern(find, options).matcher(text).find() }.getOrDefault(false)
+
+    /** 把常见易混字符合成字符类，仅用于诊断提示，绝不用于替换 */
+    private fun loosePattern(find: String): Pattern {
+        val sb = StringBuilder()
+        find.forEach { c ->
+            val equivalents = linkedSetOf<Char>()
+            equivalents.add(c)
+            FORM_EQUIVALENTS[c]?.let { equivalents.addAll(it) }
+            listOf(java.text.Normalizer.Form.NFKC, java.text.Normalizer.Form.NFKD).forEach { form ->
+                val normalized = java.text.Normalizer.normalize(c.toString(), form)
+                if (normalized.length == 1) equivalents.add(normalized[0])
+            }
+            sb.append('[')
+            // 一律写成 \uXXXX，避免等价字符里的 ] - \ 破坏字符类
+            equivalents.forEach { sb.append("\\u").append("%04X".format(it.code)) }
+            sb.append(']')
+        }
+        return Pattern.compile(sb.toString())
+    }
+
+    private fun isInvisible(c: Char): Boolean =
+        c.isWhitespace() || c == '\u00A0' || c == '\uFEFF' ||
+            c == '\u200B' || c == '\u200C' || c == '\u200D' || c == '\u2060'
+
+    private fun codePoints(s: String) = s.map { "U+%04X".format(it.code) }.joinToString(" ")
+
+    private val FORM_EQUIVALENTS: Map<Char, List<Char>> = mapOf(
+        '·' to listOf('・', '•', '∙', '･', '．'),
+        '・' to listOf('·', '•', '∙', '･'),
+        '•' to listOf('·', '・', '∙'),
+        '∙' to listOf('·', '・', '•'),
+        '：' to listOf(':', '﹕', 'ː'),
+        ':' to listOf('：', '﹕'),
+        '；' to listOf(';', '﹔'),
+        ';' to listOf('；', '﹔'),
+        '，' to listOf(',', '﹐'),
+        ',' to listOf('，', '﹐'),
+        '。' to listOf('.', '．'),
+        '．' to listOf('。', '.'),
+        '　' to listOf(' '),
+        ' ' to listOf('　'),
+        '（' to listOf('(', '︵'),
+        '）' to listOf(')', '︶'),
+    )
 
     /**
      * 按本文档约定的语法展开替换串。

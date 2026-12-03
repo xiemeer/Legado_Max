@@ -189,7 +189,12 @@ class AllBookmarkActivity : VMBaseActivity<ActivityAllBookmarkBinding, AllBookma
     override fun onItemClick(bookmark: Bookmark, position: Int) {
         lifecycleScope.launch {
             val book = withContext(IO) {
-                appDb.bookDao.getBook(bookmark.bookName, bookmark.bookAuthor)
+                // 优先按 bookUrl 精确取书：同名同作者可能有多本不同来源的书
+                if (bookmark.bookUrl.isNotBlank()) {
+                    appDb.bookDao.getBook(bookmark.bookUrl)
+                } else {
+                    appDb.bookDao.getBook(bookmark.bookName, bookmark.bookAuthor)
+                }
             }
             if (book == null) {
                 showDialogFragment(BookmarkDialog(bookmark, position))

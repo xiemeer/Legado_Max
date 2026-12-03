@@ -37,6 +37,11 @@
             android:id="@+id/menu_txt_replace"
             android:title="@string/txt_replace"
             app:showAsAction="never" />
+
+        <item
+            android:id="@+id/menu_txt_solidify"
+            android:title="@string/txt_solidify"
+            app:showAsAction="never" />
     </group>
 
     <group android:id="@+id/menu_group_local">

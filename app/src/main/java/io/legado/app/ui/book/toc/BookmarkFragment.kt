@@ -59,17 +59,17 @@ class BookmarkFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_bookmark
         val book = viewModel.bookData.value ?: return
         viewScope.launch {
             when {
-                searchKey.isNullOrBlank() -> appDb.bookmarkDao.flowByBook(book.name, book.author)
+                searchKey.isNullOrBlank() -> appDb.bookmarkDao.flowByBook(book.bookUrl)
                 else -> {
                     val hasChapter = viewModel.searchChapterName
                     val hasBookText = viewModel.searchBookText
                     val hasContent = viewModel.searchContent
                     when {
-                        hasChapter && hasBookText && hasContent -> appDb.bookmarkDao.flowSearch(book.name, book.author, searchKey)
-                        hasChapter -> appDb.bookmarkDao.flowSearchChapter(book.name, book.author, searchKey)
-                        hasBookText -> appDb.bookmarkDao.flowSearchBookText(book.name, book.author, searchKey)
-                        hasContent -> appDb.bookmarkDao.flowSearchContent(book.name, book.author, searchKey)
-                        else -> appDb.bookmarkDao.flowByBook(book.name, book.author)
+                        hasChapter && hasBookText && hasContent -> appDb.bookmarkDao.flowSearch(book.bookUrl, searchKey)
+                        hasChapter -> appDb.bookmarkDao.flowSearchChapter(book.bookUrl, searchKey)
+                        hasBookText -> appDb.bookmarkDao.flowSearchBookText(book.bookUrl, searchKey)
+                        hasContent -> appDb.bookmarkDao.flowSearchContent(book.bookUrl, searchKey)
+                        else -> appDb.bookmarkDao.flowByBook(book.bookUrl)
                     }
                 }
             }.catch {

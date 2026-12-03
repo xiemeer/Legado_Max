@@ -446,6 +446,10 @@
             android:name=".ui.book.txtreplace.TxtReplaceActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize" />
+        <!-- 本地 TXT 固化净化到原文件 -->
+        <activity
+            android:name=".ui.book.txtsolidify.TxtSolidifyActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
         <!-- 直链上传配置 -->
         <activity
             android:name=".ui.config.covergallery.CoverGalleryActivity"

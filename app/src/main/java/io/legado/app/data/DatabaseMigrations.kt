@@ -7,6 +7,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import io.legado.app.constant.AppConst
 import io.legado.app.constant.BookSourceType
 import io.legado.app.constant.BookType
+import io.legado.app.help.book.BookIdentity
+import io.legado.app.help.book.ReadRecordIdentity
 
 object DatabaseMigrations {
 
@@ -21,7 +23,7 @@ object DatabaseMigrations {
             migration_35_36, migration_36_37, migration_37_38, migration_38_39,
             migration_39_40, migration_40_41, migration_41_42, migration_42_43,
             migration_95_96, migration_96_97, migration_97_98, migration_98_99,
-            migration_99_100
+            migration_99_100, migration_100_101, migration_101_102
         )
     }
 
@@ -677,6 +679,166 @@ object DatabaseMigrations {
                 }
             }
         }
+    }
+
+    // =======================================================================
+    // 100 → 101：books 唯一索引 (name, author) → (name, author, origin)
+    //
+    // 旧索引只认书名 + 作者，同名同作者的本地书与网络书会被当成同一行：
+    // BookDao.insert 是 REPLACE，实际执行「删旧行 + 插新行」，
+    // 而 chapters 外键是 ON DELETE CASCADE，于是后加的那本会顶掉前一本，
+    // 并把它已解析的目录一起清空。加上 origin 后，同一本书在不同来源可各存一条。
+    // =======================================================================
+    private val migration_100_101 = object : Migration(100, 101) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(BookIdentity.dropLegacyIndexSql())
+            // 旧索引已保证 (name, author) 唯一，正常库不可能出现重复；
+            // 这里仍做一次防御：万一有，先按阅读时间保留最新一条，避免重建唯一索引失败导致开不了 App
+            val duplicateGroups = try {
+                db.query(BookIdentity.countDuplicatesSql()).use {
+                    if (it.moveToFirst()) it.getInt(0) else 0
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("DatabaseMigrations", "100→101: 重复检查失败", e)
+                0
+            }
+            if (duplicateGroups > 0) {
+                android.util.Log.w(
+                    "DatabaseMigrations",
+                    "100→101: 发现 $duplicateGroups 组重复书籍，按阅读时间保留最新一条"
+                )
+                db.execSQL(BookIdentity.dropDuplicatesSql())
+            }
+            db.execSQL(BookIdentity.createUniqueIndexSql())
+        }
+    }
+
+    // =======================================================================
+    // 101 → 102：书签与阅读记录改为按 bookUrl 归属
+    //
+    // 唯一索引放宽到 (name, author, origin) 后，同名同作者可能有多本书。
+    // 书签、阅读记录原本只按书名 + 作者关联，会把两本书的数据混在一起：
+    // 书签互相串门，阅读时长合并、进度互相覆盖。
+    // 迁移时按「同名同作者 → 同名」回填 bookUrl，书已删除的用 legacy: 合成键，
+    // 保证主键唯一、历史数据不丢。规则见 ReadRecordIdentity。
+    // =======================================================================
+    private val migration_101_102 = object : Migration(101, 102) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            migrateBookmarks(db)
+            migrateReadRecord(db)
+            migrateReadRecordDetail(db)
+            migrateReadRecordSession(db)
+        }
+    }
+
+    private fun migrateBookmarks(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `bookmarks` ADD COLUMN `bookUrl` TEXT NOT NULL DEFAULT ''")
+        backfillBookUrl(db, "bookmarks")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_bookmarks_bookUrl` ON `bookmarks` (`bookUrl`)")
+    }
+
+    private fun migrateReadRecord(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `readRecord` ADD COLUMN `bookUrl` TEXT NOT NULL DEFAULT ''")
+        backfillBookUrl(db, "readRecord")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `readRecord_new` (
+                `deviceId` TEXT NOT NULL,
+                `bookUrl` TEXT NOT NULL DEFAULT '',
+                `bookName` TEXT NOT NULL,
+                `bookAuthor` TEXT NOT NULL DEFAULT '',
+                `readTime` INTEGER NOT NULL DEFAULT 0,
+                `lastRead` INTEGER NOT NULL DEFAULT 0,
+                `durChapterTitle` TEXT NOT NULL DEFAULT '',
+                `durChapterIndex` INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(`deviceId`, `bookUrl`)
+            )
+            """.trimIndent()
+        )
+        // 同一本书可能因作者写法不同留下多行（如作者从空补全），按书合并：
+        // 时长累加、进度取最近一次，与旧版 fixEmptyAuthors 的合并口径一致
+        db.execSQL(
+            """
+            INSERT OR REPLACE INTO `readRecord_new`
+                (`deviceId`, `bookUrl`, `bookName`, `bookAuthor`, `readTime`, `lastRead`, `durChapterTitle`, `durChapterIndex`)
+            SELECT `deviceId`, `bookUrl`, MAX(`bookName`), MAX(`bookAuthor`), SUM(`readTime`), MAX(`lastRead`),
+                (SELECT r2.`durChapterTitle` FROM `readRecord` AS r2
+                    WHERE r2.`deviceId` = `readRecord`.`deviceId` AND r2.`bookUrl` = `readRecord`.`bookUrl`
+                    ORDER BY r2.`lastRead` DESC LIMIT 1),
+                (SELECT r2.`durChapterIndex` FROM `readRecord` AS r2
+                    WHERE r2.`deviceId` = `readRecord`.`deviceId` AND r2.`bookUrl` = `readRecord`.`bookUrl`
+                    ORDER BY r2.`lastRead` DESC LIMIT 1)
+            FROM `readRecord`
+            GROUP BY `deviceId`, `bookUrl`
+            """.trimIndent()
+        )
+        db.execSQL("DROP TABLE `readRecord`")
+        db.execSQL("ALTER TABLE `readRecord_new` RENAME TO `readRecord`")
+    }
+
+    private fun migrateReadRecordDetail(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `readRecordDetail` ADD COLUMN `bookUrl` TEXT NOT NULL DEFAULT ''")
+        backfillBookUrl(db, "readRecordDetail")
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `readRecordDetail_new` (
+                `deviceId` TEXT NOT NULL,
+                `bookUrl` TEXT NOT NULL DEFAULT '',
+                `bookName` TEXT NOT NULL,
+                `bookAuthor` TEXT NOT NULL DEFAULT '',
+                `date` TEXT NOT NULL,
+                `readTime` INTEGER NOT NULL DEFAULT 0,
+                `readWords` INTEGER NOT NULL DEFAULT 0,
+                `firstReadTime` INTEGER NOT NULL DEFAULT 0,
+                `lastReadTime` INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(`deviceId`, `bookUrl`, `date`)
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT OR REPLACE INTO `readRecordDetail_new`
+                (`deviceId`, `bookUrl`, `bookName`, `bookAuthor`, `date`,
+                 `readTime`, `readWords`, `firstReadTime`, `lastReadTime`)
+            SELECT `deviceId`, `bookUrl`, MAX(`bookName`), MAX(`bookAuthor`), `date`,
+                SUM(`readTime`), SUM(`readWords`), MIN(`firstReadTime`), MAX(`lastReadTime`)
+            FROM `readRecordDetail`
+            GROUP BY `deviceId`, `bookUrl`, `date`
+            """.trimIndent()
+        )
+        db.execSQL("DROP TABLE `readRecordDetail`")
+        db.execSQL("ALTER TABLE `readRecordDetail_new` RENAME TO `readRecordDetail`")
+    }
+
+    private fun migrateReadRecordSession(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `readRecordSession` ADD COLUMN `bookUrl` TEXT NOT NULL DEFAULT ''")
+        backfillBookUrl(db, "readRecordSession")
+    }
+
+    /**
+     * 按书名 + 作者回填 bookUrl：先精确匹配，再退到只比书名，都取最近阅读的那本；
+     * 都匹配不到说明书已删除，用 legacy: 合成键保证主键唯一。
+     */
+    private fun backfillBookUrl(db: SupportSQLiteDatabase, table: String) {
+        db.execSQL(
+            """
+            UPDATE `$table` SET `bookUrl` = COALESCE(
+                (SELECT b.`bookUrl` FROM `books` AS b
+                    WHERE b.`name` = `$table`.`bookName` AND b.`author` = `$table`.`bookAuthor`
+                    ORDER BY b.`durChapterTime` DESC, b.`bookUrl` DESC LIMIT 1),
+                (SELECT b.`bookUrl` FROM `books` AS b
+                    WHERE b.`name` = `$table`.`bookName`
+                    ORDER BY b.`durChapterTime` DESC, b.`bookUrl` DESC LIMIT 1),
+                ''
+            )
+            WHERE `bookUrl` = ''
+            """.trimIndent()
+        )
+        db.execSQL(
+            "UPDATE `$table` SET `bookUrl` = " +
+                "'${ReadRecordIdentity.LEGACY_PREFIX}' || `bookName` || '|' || `bookAuthor` " +
+                "WHERE `bookUrl` = ''"
+        )
     }
 
 }

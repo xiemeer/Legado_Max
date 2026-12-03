@@ -1121,7 +1121,7 @@ class BookInfoActivity :
         viewModel.getBook(false)?.let { book ->
             startActivity<BookReadRecordActivity> {
                 putExtra(BookReadRecordActivity.EXTRA_BOOK_NAME, book.name)
-                putExtra(BookReadRecordActivity.EXTRA_BOOK_AUTHOR, book.author)
+                putExtra(BookReadRecordActivity.EXTRA_BOOK_URL, book.bookUrl)
             }
         }
     }
@@ -1138,7 +1138,7 @@ class BookInfoActivity :
         binding.llReadRecordList.gone()
         readRecordJob?.cancel()
         readRecordJob = lifecycleScope.launch {
-            readRecordRepository.getBookReadTime(book.name, book.author)
+            readRecordRepository.getBookReadTime(book.bookUrl)
                 .collect { totalReadTime ->
                     val summary = if (totalReadTime <= 0L) {
                         getString(R.string.no_read_record)

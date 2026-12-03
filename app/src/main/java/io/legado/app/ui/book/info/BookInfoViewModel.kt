@@ -85,7 +85,10 @@ class BookInfoViewModel(application: Application) : BaseViewModel(application) {
             val name = intent.getStringExtra("name") ?: ""
             val author = intent.getStringExtra("author") ?: ""
             val bookUrl = intent.getStringExtra("bookUrl") ?: ""
-            appDb.bookDao.getBook(name, author)?.let { storedBook ->
+            // 多来源共存后同名同作者可能有多条，优先按 bookUrl 精确定位，
+            // 否则从书源打开时可能显示成另一来源（如本地文件）的信息
+            val storedByUrl = if (bookUrl.isNotBlank()) appDb.bookDao.getBook(bookUrl) else null
+            (storedByUrl ?: appDb.bookDao.getBook(name, author))?.let { storedBook ->
                 inBookshelf = !storedBook.isNotShelf
                 // 修复：书不在书架中时，如果从不同书源打开，使用新书源信息
                 if (!inBookshelf && bookUrl.isNotBlank() && bookUrl != storedBook.bookUrl) {

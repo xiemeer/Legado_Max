@@ -3,13 +3,16 @@ package io.legado.app.data.entities.readRecord
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 // 阅读记录详情
+// 主键含 bookUrl：同名同作者的不同来源书籍各自统计，不再合并到同一天同一行
 @Entity(
     tableName = "readRecordDetail",
-    primaryKeys = ["deviceId", "bookName", "bookAuthor", "date"]
+    primaryKeys = ["deviceId", "bookUrl", "date"]
 )
 data class ReadRecordDetail(
     val deviceId: String = "",
-    val bookName: String = "",
+    @ColumnInfo(defaultValue = "")
+    val bookUrl: String = "",
+    var bookName: String = "",
     @ColumnInfo(defaultValue = "")
     val bookAuthor: String = "",
     val date: String = "",

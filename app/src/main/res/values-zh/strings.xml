@@ -395,6 +395,8 @@
     <string name="txt_replace_preview">预览匹配</string>
     <string name="txt_replace_total">共 %1$d 处匹配</string>
     <string name="txt_replace_no_match">没有匹配到内容</string>
+    <string name="txt_replace_try_suggestion">用建议内容重试</string>
+    <string name="txt_replace_source_tip">查找范围是 TXT 文件原文，不含阅读页的净化/替换效果。若该书开启了净化替换，从阅读页复制的文字可能与原文不同、搜不到；请关闭净化替换后再复制，或直接按原文输入。</string>
     <string name="txt_replace_truncated">共 %1$d 处，仅显示前 %2$d 条</string>
     <string name="txt_replace_save">保存并生效</string>
     <string name="txt_replace_saved">已保存，替换 %1$d 处</string>
@@ -1582,6 +1584,7 @@
     <string name="load_word_count">加载字数</string>
     <string name="collapse_volume_name">卷名折叠</string>
     <string name="show_full_chapter_name">完全显示章节名</string>
+    <string name="show_chapter_index">显示章节编号</string>
     <string name="replace_exclude_scope">排除范围，选填书名或者书源 URL</string>
     <string name="format_js_rule">格式化规则(formatJs)</string>
     <string name="adjust_pos">调整位置</string>
@@ -1599,6 +1602,9 @@
     <string name="result_analyzed">解析示例</string>
     <string name="bookshelf_px_4">综合排序</string>
     <string name="bookshelf_px_5">按作者</string>
+    <string name="bookshelf_px_6">按阅读时间（逆序）</string>
+    <string name="bookshelf_px_7">按更新时间（逆序）</string>
+    <string name="bookshelf_px_8">按书名（逆序）</string>
     <string name="effective_replaces">起效的替换</string>
     <string name="export_book">导出书籍</string>
     <string name="export_book_notification_content">正在导出(%1$s),还有%2$d本待导出</string>
@@ -1947,14 +1953,14 @@
     <string name="rr_confirm_delete">确认删除</string>
     <string name="rr_confirm_delete_msg">确定要删除这条阅读记录吗？</string>
     <string name="rr_dont_show_again">不再提示</string>
-    <string name="rr_merge_same_name">合并同名书籍</string>
+    <string name="rr_merge_same_name">合并同一本书的记录</string>
     <string name="rr_no_merge_candidates">没有找到可以合并的记录</string>
     <string name="rr_select_merge_target">选择要合并到「%s」的记录：</string>
     <string name="rr_merge">合并</string>
-    <string name="rr_merge_all_same_name">合并全部同名书籍</string>
-    <string name="rr_merge_all_confirm">将把阅读记录中所有同名书籍合并为一本：进度取较新者，阅读时长累加。此操作不可撤销。</string>
-    <string name="rr_merge_all_none">没有可合并的同名书籍</string>
-    <string name="rr_merge_all_done">已合并 %d 本同名书籍</string>
+    <string name="rr_merge_all_same_name">合并同一本书的阅读记录</string>
+    <string name="rr_merge_all_confirm">将把同一本书在多台设备上的阅读记录合并为一条：进度取较新者，阅读时长累加。不同来源的同名书不会被合并。此操作不可撤销。</string>
+    <string name="rr_merge_all_none">没有可合并的重复记录</string>
+    <string name="rr_merge_all_done">已合并 %d 本书的记录</string>
     <string name="rr_selected_items">已选择 %d 项</string>
     <string name="rr_cancel_selection">取消选择</string>
     <string name="rr_delete_selected">删除选中</string>
@@ -2777,4 +2783,26 @@
     <string name="batch_save_cover_confirm">将把选中书籍的网络封面下载到本机，之后离线也能显示，并会随备份一起保存。已设置自定义封面的书会跳过；重复执行会覆盖更新。</string>
     <string name="batch_save_cover_process">正在保存封面 %1$d/%2$d：《%3$s》</string>
     <string name="batch_save_cover_result">封面保存完成：成功 %1$d 本，跳过 %2$d 本，失败 %3$d 本</string>
+
+    <string name="txt_solidify">固化净化到原文件</string>
+    <string name="txt_solidify_loading">正在统计章节…</string>
+    <string name="txt_solidify_load_failed">无法打开这本书：%1$s</string>
+    <string name="txt_solidify_info">共 %1$d 章 / %2$d 卷，%3$d 章手工编辑，约 %4$s</string>
+    <string name="txt_solidify_rules">生效净化替换规则 %1$d 条</string>
+    <string name="txt_solidify_replace_follow">净化替换状态跟随阅读页开关</string>
+    <string name="txt_solidify_replace_off">净化替换：已关闭（跟随阅读页）</string>
+    <string name="txt_solidify_tip_backup">原文件将被写回，操作前已自动备份</string>
+    <string name="txt_solidify_tip_edited">%1$d 章手工编辑内容会被保留</string>
+    <string name="txt_solidify_tip_titles">章节标题按原文写入，不应用标题替换规则</string>
+    <string name="txt_solidify_tip_rules">%1$d 条净化替换规则会被固化，之后规则变化不再影响这本书</string>
+    <string name="txt_solidify_tip_resegment">重新分段结果会写进文件</string>
+    <string name="txt_solidify_warning">将写回原文件，应用内无法撤销；操作前会自动备份</string>
+    <string name="txt_solidify_convert">固化简繁转换</string>
+    <string name="txt_solidify_resegment">固化重新分段</string>
+    <string name="txt_solidify_irreversible_tip">简繁转换与重新分段不可逆，默认关闭；净化替换跟随阅读页开关；手工编辑过的章节保留编辑后的内容</string>
+    <string name="txt_solidify_commit">确认固化并写回</string>
+    <string name="txt_solidify_done">已固化 %1$d 章，恢复 %2$d 条书签</string>
+    <string name="txt_solidify_failed">固化失败：%1$s</string>
+    <string name="txt_solidify_backup">备份位置：%1$s</string>
+    <string name="txt_solidify_unknown_error">未知错误</string>
 </resources>

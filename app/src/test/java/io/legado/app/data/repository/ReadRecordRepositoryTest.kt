@@ -13,9 +13,13 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
+import java.text.SimpleDateFormat
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.Date
+import java.util.Locale
 
 /**
  * 阅读记录 Repository 测试（构造注入 + 手写 Fake 模式，testing.md §16 固化的模板来源）。
@@ -29,7 +33,11 @@ import java.time.ZoneId
  *   2. FakeReadRecordDao（约 500 行）在内存里重实现了 Room 的 SQL 聚合语义，
  *      存在 Fake 与真实 SQL「错得一致」的风险；聚合查询建议后续用
  *      room-testing 内存库真 DAO 测试补一层。
- *   3. Fake 内 SimpleDateFormat 未指定 Locale，跨环境有理论格式差异风险。
+ *
+ * 2026-12 变更：书籍身份由「书名 + 作者」改为 bookUrl。
+ * 书籍唯一索引放宽到 (name, author, origin) 后，同名同作者可能对应多本书，
+ * 按书名作者聚合会把两本的时长算到一起；因此所有用例都显式给 bookUrl，
+ * 并新增「同名不同来源互不干扰」「同源跨设备合并」两组用例锁定这条边界。
  */
 class ReadRecordRepositoryTest {
 
@@ -37,11 +45,13 @@ class ReadRecordRepositoryTest {
     fun importAggregateOnlyBackupKeepsReadTime() = runBlocking {
         val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val bookUrl = "https://test.local/test-book"
 
         repository.importRecords(
             records = listOf(
                 ReadRecord(
                     deviceId = "remote",
+                    bookUrl = bookUrl,
                     bookName = "Test Book",
                     bookAuthor = "Author",
                     readTime = 3_600_000L,
@@ -50,7 +60,7 @@ class ReadRecordRepositoryTest {
             ),
         )
 
-        val record = dao.getReadRecord(CURRENT_DEVICE_ID, "Test Book", "Author")
+        val record = dao.getReadRecord(CURRENT_DEVICE_ID, bookUrl)
         assertNotNull(record)
         assertEquals(3_600_000L, record?.readTime)
         assertEquals(200L, record?.lastRead)
@@ -60,12 +70,14 @@ class ReadRecordRepositoryTest {
     fun importDetailAndSessionRebuildsAggregateWhenMissing() = runBlocking {
         val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val bookUrl = "https://test.local/detail-book"
 
         repository.importRecords(
             records = emptyList(),
             details = listOf(
                 ReadRecordDetail(
                     deviceId = "remote",
+                    bookUrl = bookUrl,
                     bookName = "Detail Book",
                     bookAuthor = "Author",
                     date = "2026-05-02",
@@ -76,6 +88,7 @@ class ReadRecordRepositoryTest {
             sessions = listOf(
                 ReadRecordSession(
                     deviceId = "remote",
+                    bookUrl = bookUrl,
                     bookName = "Detail Book",
                     bookAuthor = "Author",
                     startTime = 100L,
@@ -85,7 +98,7 @@ class ReadRecordRepositoryTest {
             ),
         )
 
-        val record = dao.getReadRecord(CURRENT_DEVICE_ID, "Detail Book", "Author")
+        val record = dao.getReadRecord(CURRENT_DEVICE_ID, bookUrl)
         assertNotNull(record)
         assertEquals(90_000L, record?.readTime)
         assertEquals(150L, record?.lastRead)
@@ -95,41 +108,108 @@ class ReadRecordRepositoryTest {
     fun mergeReadRecordIntoAccumulatesReadTime() = runBlocking {
         val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
-        val target = ReadRecord(CURRENT_DEVICE_ID, "Merge Book", "Author", 360_000_000L, 1_000L)
-        val source = ReadRecord("remote", "Merge Book", "Author", 60_000L, 1_100L)
+        val bookUrl = "https://test.local/merge-book"
+        val target = ReadRecord(CURRENT_DEVICE_ID, bookUrl, "Merge Book", "Author", 360_000_000L, 1_000L)
+        val source = ReadRecord("remote", bookUrl, "Merge Book", "Author", 60_000L, 1_100L)
         dao.insert(target)
         dao.insert(source)
 
         repository.mergeReadRecordInto(target, listOf(source))
 
-        val record = dao.getReadRecord(CURRENT_DEVICE_ID, "Merge Book", "Author")
+        val record = dao.getReadRecord(CURRENT_DEVICE_ID, bookUrl)
         assertNotNull(record)
         assertEquals(360_060_000L, record?.readTime)
         assertEquals(1_100L, record?.lastRead)
+        // 合并后来源设备记录应被删除
+        assertNull(dao.getReadRecord("remote", bookUrl))
+    }
+
+    @Test
+    fun mergeReadRecordIntoIgnoresDifferentSourceWithSameName() = runBlocking {
+        val dao = FakeReadRecordDao()
+        val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        // 同名同作者、但来源不同（bookUrl 不同）的两本书
+        val webUrl = "https://site-a.local/book"
+        val localUrl = "file:///sdcard/novel/book.txt"
+        val target = ReadRecord(CURRENT_DEVICE_ID, webUrl, "同名书", "同一作者", 600_000L, 2_000L)
+        val other = ReadRecord("remote", localUrl, "同名书", "同一作者", 900_000L, 3_000L)
+        dao.insert(target, other)
+
+        repository.mergeReadRecordInto(target, listOf(other))
+
+        // 两本书各记各的，不会被互相吞掉
+        assertEquals(600_000L, dao.getReadRecord(CURRENT_DEVICE_ID, webUrl)?.readTime)
+        assertEquals(900_000L, dao.getReadRecord("remote", localUrl)?.readTime)
+        assertEquals(2, dao.all.size)
+    }
+
+    @Test
+    fun sameNameBooksKeepSeparateReadTime() = runBlocking {
+        val dao = FakeReadRecordDao()
+        val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val firstUrl = "https://site-a.local/book"
+        val secondUrl = "https://site-b.local/book"
+        dao.insert(
+            ReadRecord(CURRENT_DEVICE_ID, firstUrl, "同名书", "同一作者", 120_000L, 1_000L),
+            ReadRecord(CURRENT_DEVICE_ID, secondUrl, "同名书", "同一作者", 480_000L, 2_000L),
+        )
+        dao.insertDetail(
+            ReadRecordDetail(CURRENT_DEVICE_ID, firstUrl, "同名书", "同一作者", "2026-05-03", 120_000L, 0L, 1_000L, 1_120L),
+        )
+
+        // 单本阅读时间只统计自己那条 bookUrl
+        assertEquals(120_000L, repository.getBookReadTime(firstUrl).first())
+        assertEquals(480_000L, repository.getBookReadTime(secondUrl).first())
+        // 总结算按书累加，不会被合并重复计算
+        assertEquals(600_000L, repository.getTotalReadTime().first())
+    }
+
+    @Test
+    fun mergeSameBookRecordsMergesSameUrlAcrossDevices() = runBlocking {
+        val dao = FakeReadRecordDao()
+        val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val bookUrl = "https://test.local/shared-book"
+        dao.insert(
+            ReadRecord(CURRENT_DEVICE_ID, bookUrl, "Shared Book", "Author", 300_000L, 1_000L),
+            ReadRecord("pad", bookUrl, "Shared Book", "Author", 200_000L, 2_000L),
+        )
+
+        val merged = repository.mergeSameBookRecords()
+
+        assertEquals(1, merged)
+        // 目标记录取 lastRead 最新的那条（这里落在 pad 上），聚合值与进度都要保留，只留一行
+        val record = dao.all.single()
+        assertEquals(bookUrl, record.bookUrl)
+        assertEquals(500_000L, record.readTime)
+        assertEquals(2_000L, record.lastRead)
     }
 
     @Test
     fun repairRecordsMergesEmptyAuthorAndDuplicateDeviceRecords() = runBlocking {
         val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val bookUrl = "https://test.local/repair-book"
         dao.insert(
-            ReadRecord(deviceId = "remote", bookName = "Repair Book", bookAuthor = "", readTime = 60_000L, lastRead = 100L),
-            ReadRecord(deviceId = CURRENT_DEVICE_ID, bookName = "Repair Book", bookAuthor = "Author", readTime = 120_000L, lastRead = 200L),
+            ReadRecord(deviceId = "remote", bookUrl = bookUrl, bookName = "Repair Book", bookAuthor = "", readTime = 60_000L, lastRead = 100L),
+            ReadRecord(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Repair Book", bookAuthor = "Author", readTime = 120_000L, lastRead = 200L),
         )
 
         repository.repairRecords { "Author" }
 
-        val record = dao.getReadRecord(CURRENT_DEVICE_ID, "Repair Book", "Author")
+        val record = dao.getReadRecord(CURRENT_DEVICE_ID, bookUrl)
         assertNotNull(record)
         assertEquals(180_000L, record?.readTime)
         assertEquals(200L, record?.lastRead)
         assertEquals(1, dao.all.size)
+        // 补作者不应再换主键（旧实现删行重建会丢 detail/session）
+        assertEquals("Author", record?.bookAuthor)
     }
 
     @Test
     fun saveReadSessionSplitsCrossDaySessionIntoDailyRecords() = runBlocking {
         val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val bookUrl = "https://test.local/night-book"
         val zoneId = ZoneId.systemDefault()
         val start = LocalDateTime.of(2026, 5, 2, 23, 50)
             .atZone(zoneId)
@@ -143,6 +223,7 @@ class ReadRecordRepositoryTest {
         repository.saveReadSession(
             ReadRecordSession(
                 deviceId = CURRENT_DEVICE_ID,
+                bookUrl = bookUrl,
                 bookName = "Night Book",
                 bookAuthor = "Author",
                 startTime = start,
@@ -151,12 +232,12 @@ class ReadRecordRepositoryTest {
             ),
         )
 
-        val record = dao.getReadRecord(CURRENT_DEVICE_ID, "Night Book", "Author")
+        val record = dao.getReadRecord(CURRENT_DEVICE_ID, bookUrl)
         assertNotNull(record)
         assertEquals(1_200_000L, record?.readTime)
         assertEquals(end, record?.lastRead)
 
-        val details = dao.getDetailsByBook(CURRENT_DEVICE_ID, "Night Book", "Author")
+        val details = dao.getDetailsByBook(CURRENT_DEVICE_ID, bookUrl)
             .sortedBy { it.date }
         assertEquals(2, details.size)
         assertEquals("2026-05-02", details[0].date)
@@ -164,7 +245,7 @@ class ReadRecordRepositoryTest {
         assertEquals("2026-05-03", details[1].date)
         assertEquals(600_000L, details[1].readTime)
 
-        val sessions = dao.getSessionsByBook(CURRENT_DEVICE_ID, "Night Book", "Author")
+        val sessions = dao.getSessionsByBook(CURRENT_DEVICE_ID, bookUrl)
             .sortedBy { it.startTime }
         assertEquals(2, sessions.size)
         assertEquals(start, sessions[0].startTime)
@@ -177,18 +258,19 @@ class ReadRecordRepositoryTest {
     fun getBookTimelineDaysMergesSameDayFragments() = runBlocking {
         val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val bookUrl = "https://test.local/fragment-book"
         // 翻页高频上报产生的首尾相接碎片
         dao.insertSession(
-            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Fragment Book", bookAuthor = "Author", startTime = 1_000L, endTime = 30_000L, words = 100L, durChapterTitle = "第一章"),
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Fragment Book", bookAuthor = "Author", startTime = 1_000L, endTime = 30_000L, words = 100L, durChapterTitle = "第一章"),
         )
         dao.insertSession(
-            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Fragment Book", bookAuthor = "Author", startTime = 30_000L, endTime = 45_000L, words = 50L, durChapterTitle = "第二章"),
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Fragment Book", bookAuthor = "Author", startTime = 30_000L, endTime = 45_000L, words = 50L, durChapterTitle = "第二章"),
         )
         dao.insertSession(
-            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Fragment Book", bookAuthor = "Author", startTime = 45_000L, endTime = 60_000L, words = 20L, durChapterTitle = "第三章"),
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Fragment Book", bookAuthor = "Author", startTime = 45_000L, endTime = 60_000L, words = 20L, durChapterTitle = "第三章"),
         )
 
-        val days = repository.getBookTimelineDays("Fragment Book", "Author").first()
+        val days = repository.getBookTimelineDays(bookUrl).first()
 
         assertEquals(1, days.size)
         assertEquals(1, days[0].sessions.size)
@@ -206,17 +288,18 @@ class ReadRecordRepositoryTest {
     fun getBookTimelineDaysMergesSessionsWithinTwentyMinutes() = runBlocking {
         val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val bookUrl = "https://test.local/gap-book"
         val zoneId = ZoneId.systemDefault()
         val day = LocalDateTime.of(2026, 5, 2, 10, 0).atZone(zoneId).toInstant().toEpochMilli()
         // 间隔 6 分钟：小于时间线视图的 20 分钟阈值，应合并
         dao.insertSession(
-            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Gap Book", bookAuthor = "Author", startTime = day, endTime = day + 60_000L, words = 0L),
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Gap Book", bookAuthor = "Author", startTime = day, endTime = day + 60_000L, words = 0L),
         )
         dao.insertSession(
-            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Gap Book", bookAuthor = "Author", startTime = day + 60_000L + 6 * 60 * 1000L, endTime = day + 60_000L + 6 * 60 * 1000L + 30_000L, words = 0L),
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Gap Book", bookAuthor = "Author", startTime = day + 60_000L + 6 * 60 * 1000L, endTime = day + 60_000L + 6 * 60 * 1000L + 30_000L, words = 0L),
         )
 
-        val days = repository.getBookTimelineDays("Gap Book", "Author").first()
+        val days = repository.getBookTimelineDays(bookUrl).first()
 
         assertEquals(1, days.size)
         assertEquals(1, days[0].sessions.size)
@@ -230,17 +313,18 @@ class ReadRecordRepositoryTest {
     fun getBookTimelineDaysKeepsSessionsBeyondTwentyMinutes() = runBlocking {
         val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val bookUrl = "https://test.local/gap-book"
         val zoneId = ZoneId.systemDefault()
         val day = LocalDateTime.of(2026, 5, 2, 10, 0).atZone(zoneId).toInstant().toEpochMilli()
         // 间隔 25 分钟：超过阈值，保持两条
         dao.insertSession(
-            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Gap Book", bookAuthor = "Author", startTime = day, endTime = day + 60_000L, words = 0L),
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Gap Book", bookAuthor = "Author", startTime = day, endTime = day + 60_000L, words = 0L),
         )
         dao.insertSession(
-            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Gap Book", bookAuthor = "Author", startTime = day + 60_000L + 25 * 60 * 1000L, endTime = day + 60_000L + 25 * 60 * 1000L + 30_000L, words = 0L),
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Gap Book", bookAuthor = "Author", startTime = day + 60_000L + 25 * 60 * 1000L, endTime = day + 60_000L + 25 * 60 * 1000L + 30_000L, words = 0L),
         )
 
-        val days = repository.getBookTimelineDays("Gap Book", "Author").first()
+        val days = repository.getBookTimelineDays(bookUrl).first()
 
         assertEquals(1, days.size)
         assertEquals(2, days[0].sessions.size)
@@ -254,19 +338,20 @@ class ReadRecordRepositoryTest {
     fun getBookTimelineDaysDoesNotMergeAcrossDays() = runBlocking {
         val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val bookUrl = "https://test.local/midnight-book"
         val zoneId = ZoneId.systemDefault()
         val dayOneStart = LocalDateTime.of(2026, 5, 2, 23, 58).atZone(zoneId).toInstant().toEpochMilli()
         val dayOneEnd = LocalDateTime.of(2026, 5, 2, 23, 59).atZone(zoneId).toInstant().toEpochMilli()
         val dayTwoStart = LocalDateTime.of(2026, 5, 3, 0, 0).atZone(zoneId).toInstant().toEpochMilli()
         val dayTwoEnd = LocalDateTime.of(2026, 5, 3, 0, 2).atZone(zoneId).toInstant().toEpochMilli()
         dao.insertSession(
-            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Midnight Book", bookAuthor = "Author", startTime = dayOneStart, endTime = dayOneEnd, words = 0L),
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Midnight Book", bookAuthor = "Author", startTime = dayOneStart, endTime = dayOneEnd, words = 0L),
         )
         dao.insertSession(
-            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Midnight Book", bookAuthor = "Author", startTime = dayTwoStart, endTime = dayTwoEnd, words = 0L),
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Midnight Book", bookAuthor = "Author", startTime = dayTwoStart, endTime = dayTwoEnd, words = 0L),
         )
 
-        val days = repository.getBookTimelineDays("Midnight Book", "Author").first()
+        val days = repository.getBookTimelineDays(bookUrl).first()
 
         // 各归各天，不合并到前一天（日统计按天归属）
         assertEquals(2, days.size)
@@ -277,27 +362,47 @@ class ReadRecordRepositoryTest {
     }
 
     @Test
+    fun getBookTimelineDaysIgnoresSameNameBooks() = runBlocking {
+        val dao = FakeReadRecordDao()
+        val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val targetUrl = "https://site-a.local/book"
+        val otherUrl = "https://site-b.local/book"
+        dao.insertSession(
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = targetUrl, bookName = "同名书", bookAuthor = "同一作者", startTime = 1_000L, endTime = 60_000L),
+        )
+        dao.insertSession(
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = otherUrl, bookName = "同名书", bookAuthor = "同一作者", startTime = 1_000L, endTime = 90_000L),
+        )
+
+        val days = repository.getBookTimelineDays(targetUrl).first()
+
+        assertEquals(1, days.size)
+        assertEquals(59_000L, days[0].readTime)
+    }
+
+    @Test
     fun compactSessionsMergesContiguousFragmentsAndKeepsTotalTime() = runBlocking {
         val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val bookUrl = "https://test.local/compact-book"
         // 翻页碎片：首尾相接，应被压缩合并
         dao.insertSession(
-            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Compact Book", bookAuthor = "Author", startTime = 1_000L, endTime = 30_000L, words = 100L, durChapterTitle = "第一章")
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Compact Book", bookAuthor = "Author", startTime = 1_000L, endTime = 30_000L, words = 100L, durChapterTitle = "第一章")
         )
         dao.insertSession(
-            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Compact Book", bookAuthor = "Author", startTime = 30_000L, endTime = 45_000L, words = 50L, durChapterTitle = "第二章")
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Compact Book", bookAuthor = "Author", startTime = 30_000L, endTime = 45_000L, words = 50L, durChapterTitle = "第二章")
         )
         dao.insertSession(
-            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Compact Book", bookAuthor = "Author", startTime = 45_000L, endTime = 60_000L, words = 20L, durChapterTitle = "第三章")
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Compact Book", bookAuthor = "Author", startTime = 45_000L, endTime = 60_000L, words = 20L, durChapterTitle = "第三章")
         )
         // 与上一段间隔 10 分钟（> 0），属于独立阅读时段，不应被压缩合并
         dao.insertSession(
-            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Compact Book", bookAuthor = "Author", startTime = 60_000L + 10 * 60_000L, endTime = 60_000L + 10 * 60_000L + 30_000L, words = 0L, durChapterTitle = "第四章")
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Compact Book", bookAuthor = "Author", startTime = 60_000L + 10 * 60_000L, endTime = 60_000L + 10 * 60_000L + 30_000L, words = 0L, durChapterTitle = "第四章")
         )
 
         repository.compactSessions()
 
-        val remaining = dao.getSessionsByBook(CURRENT_DEVICE_ID, "Compact Book", "Author").sortedBy { it.startTime }
+        val remaining = dao.getSessionsByBook(CURRENT_DEVICE_ID, bookUrl).sortedBy { it.startTime }
         assertEquals(2, remaining.size)
         assertEquals(1_000L, remaining[0].startTime)
         assertEquals(60_000L, remaining[0].endTime)
@@ -311,47 +416,72 @@ class ReadRecordRepositoryTest {
     fun compactSessionsDoesNotTouchOtherBooks() = runBlocking {
         val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val bookAUrl = "https://test.local/book-a"
+        val bookBUrl = "https://test.local/book-b"
         dao.insertSession(
-            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Book A", bookAuthor = "Author", startTime = 1_000L, endTime = 30_000L)
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookAUrl, bookName = "Book A", bookAuthor = "Author", startTime = 1_000L, endTime = 30_000L)
         )
         dao.insertSession(
-            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Book B", bookAuthor = "Author", startTime = 30_000L, endTime = 45_000L)
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookBUrl, bookName = "Book B", bookAuthor = "Author", startTime = 30_000L, endTime = 45_000L)
         )
 
         repository.compactSessions()
 
         // 不同书籍之间即使时间上首尾相接也不能合并
-        assertEquals(1, dao.getSessionsByBook(CURRENT_DEVICE_ID, "Book A", "Author").size)
-        assertEquals(1, dao.getSessionsByBook(CURRENT_DEVICE_ID, "Book B", "Author").size)
+        assertEquals(1, dao.getSessionsByBook(CURRENT_DEVICE_ID, bookAUrl).size)
+        assertEquals(1, dao.getSessionsByBook(CURRENT_DEVICE_ID, bookBUrl).size)
+    }
+
+    @Test
+    fun compactSessionsDoesNotMergeSameNameDifferentSource() = runBlocking {
+        val dao = FakeReadRecordDao()
+        val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val webUrl = "https://site-a.local/book"
+        val localUrl = "file:///sdcard/novel/book.txt"
+        // 同名同作者、时间上首尾相接，但来源不同，必须各留一条
+        dao.insertSession(
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = webUrl, bookName = "同名书", bookAuthor = "同一作者", startTime = 1_000L, endTime = 30_000L)
+        )
+        dao.insertSession(
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = localUrl, bookName = "同名书", bookAuthor = "同一作者", startTime = 30_000L, endTime = 60_000L)
+        )
+
+        repository.compactSessions()
+
+        assertEquals(1, dao.getSessionsByBook(CURRENT_DEVICE_ID, webUrl).size)
+        assertEquals(1, dao.getSessionsByBook(CURRENT_DEVICE_ID, localUrl).size)
     }
 
     @Test
     fun compactSessionsHandlesFragmentCountsBeyondSqlVariableLimit() = runBlocking {
         val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val bookUrl = "https://test.local/bulk-book"
         // 老用户单本书碎片可达数万条：删除被吸收碎片必须分批（旧 SQLite IN 子句上限 999），
         // 否则抛 too many SQL variables 导致阅读记录页崩溃
         repeat(1200) { i ->
             dao.insertSession(
-                ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Bulk Book", bookAuthor = "Author", startTime = i * 1000L, endTime = (i + 1) * 1000L, words = 0L, durChapterTitle = "第${i}章")
+                ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Bulk Book", bookAuthor = "Author", startTime = i * 1000L, endTime = (i + 1) * 1000L, words = 0L, durChapterTitle = "第${i}章")
             )
         }
 
         repository.compactSessions()
 
-        val remaining = dao.getSessionsByBook(CURRENT_DEVICE_ID, "Bulk Book", "Author")
+        val remaining = dao.getSessionsByBook(CURRENT_DEVICE_ID, bookUrl)
         assertEquals(1, remaining.size)
         assertEquals(0L, remaining[0].startTime)
         assertEquals(1_200_000L, remaining[0].endTime)
     }
 
     @Test
-    fun saveReadSessionIgnoresBlankBookName() = runBlocking {        val dao = FakeReadRecordDao()
+    fun saveReadSessionIgnoresBlankBookName() = runBlocking {
+        val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
 
         repository.saveReadSession(
             ReadRecordSession(
                 deviceId = CURRENT_DEVICE_ID,
+                bookUrl = "https://test.local/blank",
                 bookName = "   ",
                 bookAuthor = "",
                 startTime = 100L,
@@ -369,6 +499,7 @@ class ReadRecordRepositoryTest {
     fun deleteReadRecordByDateRemovesOnlySelectedDayHistory() = runBlocking {
         val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val bookUrl = "https://test.local/delete-book"
         val zoneId = ZoneId.systemDefault()
         val dayOneStart = LocalDateTime.of(2026, 5, 2, 10, 0)
             .atZone(zoneId)
@@ -386,37 +517,39 @@ class ReadRecordRepositoryTest {
             .atZone(zoneId)
             .toInstant()
             .toEpochMilli()
-        val record = ReadRecord(CURRENT_DEVICE_ID, "Delete Book", "Author", 180_000L, dayTwoEnd)
+        val record = ReadRecord(CURRENT_DEVICE_ID, bookUrl, "Delete Book", "Author", 180_000L, dayTwoEnd)
         dao.insert(record)
         dao.insertDetail(
-            ReadRecordDetail(CURRENT_DEVICE_ID, "Delete Book", "Author", "2026-05-02", 60_000L, 0L, dayOneStart, dayOneEnd),
+            ReadRecordDetail(CURRENT_DEVICE_ID, bookUrl, "Delete Book", "Author", "2026-05-02", 60_000L, 0L, dayOneStart, dayOneEnd),
         )
         dao.insertDetail(
-            ReadRecordDetail(CURRENT_DEVICE_ID, "Delete Book", "Author", "2026-05-03", 120_000L, 0L, dayTwoStart, dayTwoEnd),
+            ReadRecordDetail(CURRENT_DEVICE_ID, bookUrl, "Delete Book", "Author", "2026-05-03", 120_000L, 0L, dayTwoStart, dayTwoEnd),
         )
-        dao.insertSession(ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Delete Book", bookAuthor = "Author", startTime = dayOneStart, endTime = dayOneEnd, words = 0L))
-        dao.insertSession(ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Delete Book", bookAuthor = "Author", startTime = dayTwoStart, endTime = dayTwoEnd, words = 0L))
+        dao.insertSession(ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Delete Book", bookAuthor = "Author", startTime = dayOneStart, endTime = dayOneEnd, words = 0L))
+        dao.insertSession(ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Delete Book", bookAuthor = "Author", startTime = dayTwoStart, endTime = dayTwoEnd, words = 0L))
 
         repository.deleteReadRecordByDate(record, "2026-05-02")
 
-        val remainingRecord = dao.getReadRecord(CURRENT_DEVICE_ID, "Delete Book", "Author")
+        val remainingRecord = dao.getReadRecord(CURRENT_DEVICE_ID, bookUrl)
         assertNotNull(remainingRecord)
         assertEquals(120_000L, remainingRecord?.readTime)
         assertEquals(dayTwoEnd, remainingRecord?.lastRead)
-        assertEquals(listOf("2026-05-03"), dao.getDetailsByBook(CURRENT_DEVICE_ID, "Delete Book", "Author").map { it.date })
-        assertEquals(1, dao.getSessionsByBook(CURRENT_DEVICE_ID, "Delete Book", "Author").size)
+        assertEquals(listOf("2026-05-03"), dao.getDetailsByBook(CURRENT_DEVICE_ID, bookUrl).map { it.date })
+        assertEquals(1, dao.getSessionsByBook(CURRENT_DEVICE_ID, bookUrl).size)
     }
 
     @Test
     fun getTotalReadTimePrefersDetailForBooksWithHistory() = runBlocking {
         val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val dirtyUrl = "https://test.local/dirty-book"
+        val legacyUrl = "https://test.local/legacy-book"
         dao.insert(
-            ReadRecord(CURRENT_DEVICE_ID, "Dirty Book", "Author", 3_600_000L, 200L),
-            ReadRecord(CURRENT_DEVICE_ID, "Legacy Book", "Author", 300_000L, 150L),
+            ReadRecord(CURRENT_DEVICE_ID, dirtyUrl, "Dirty Book", "Author", 3_600_000L, 200L),
+            ReadRecord(CURRENT_DEVICE_ID, legacyUrl, "Legacy Book", "Author", 300_000L, 150L),
         )
         dao.insertDetail(
-            ReadRecordDetail(CURRENT_DEVICE_ID, "Dirty Book", "Author", "2026-05-03", 120_000L, 0L, 100L, 200L),
+            ReadRecordDetail(CURRENT_DEVICE_ID, dirtyUrl, "Dirty Book", "Author", "2026-05-03", 120_000L, 0L, 100L, 200L),
         )
 
         val totalReadTime = repository.getTotalReadTime().first()
@@ -428,17 +561,18 @@ class ReadRecordRepositoryTest {
     fun repairRecordsPreservesExistingAggregateWhenHistoryIsPartial() = runBlocking {
         val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
-        dao.insert(ReadRecord(CURRENT_DEVICE_ID, "Rebuild Book", "Author", 3_600_000L, 500L))
+        val bookUrl = "https://test.local/rebuild-book"
+        dao.insert(ReadRecord(CURRENT_DEVICE_ID, bookUrl, "Rebuild Book", "Author", 3_600_000L, 500L))
         dao.insertDetail(
-            ReadRecordDetail(CURRENT_DEVICE_ID, "Rebuild Book", "Author", "2026-05-03", 120_000L, 0L, 100L, 200L),
+            ReadRecordDetail(CURRENT_DEVICE_ID, bookUrl, "Rebuild Book", "Author", "2026-05-03", 120_000L, 0L, 100L, 200L),
         )
         dao.insertSession(
-            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "Rebuild Book", bookAuthor = "Author", startTime = 100L, endTime = 200L, words = 0L),
+            ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = bookUrl, bookName = "Rebuild Book", bookAuthor = "Author", startTime = 100L, endTime = 200L, words = 0L),
         )
 
         repository.repairRecords { "Author" }
 
-        val record = dao.getReadRecord(CURRENT_DEVICE_ID, "Rebuild Book", "Author")
+        val record = dao.getReadRecord(CURRENT_DEVICE_ID, bookUrl)
         assertNotNull(record)
         assertEquals(3_600_000L, record?.readTime)
         assertEquals(500L, record?.lastRead)
@@ -448,9 +582,9 @@ class ReadRecordRepositoryTest {
     fun repairRecordsRemovesBlankBookNameHistory() = runBlocking {
         val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
-        dao.insert(ReadRecord(CURRENT_DEVICE_ID, "", "", 86_400_000L, 300L))
-        dao.insertDetail(ReadRecordDetail(CURRENT_DEVICE_ID, "", "", "2026-05-03", 86_400_000L, 0L, 100L, 300L))
-        dao.insertSession(ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookName = "", bookAuthor = "", startTime = 100L, endTime = 300L, words = 0L))
+        dao.insert(ReadRecord(CURRENT_DEVICE_ID, "https://test.local/blank", "", "", 86_400_000L, 300L))
+        dao.insertDetail(ReadRecordDetail(CURRENT_DEVICE_ID, "https://test.local/blank", "", "", "2026-05-03", 86_400_000L, 0L, 100L, 300L))
+        dao.insertSession(ReadRecordSession(deviceId = CURRENT_DEVICE_ID, bookUrl = "https://test.local/blank", bookName = "", bookAuthor = "", startTime = 100L, endTime = 300L, words = 0L))
 
         repository.repairRecords { null }
 
@@ -463,15 +597,17 @@ class ReadRecordRepositoryTest {
     fun getRecordsWithDetailTimeKeepsLargerAggregateAndFillsMissingDetailTime() = runBlocking {
         val dao = FakeReadRecordDao()
         val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val bookAUrl = "https://test.local/book-a"
+        val bookBUrl = "https://test.local/book-b"
         dao.insert(
-            ReadRecord(CURRENT_DEVICE_ID, "Book A", "Author", 3_600_000L, 500L),
-            ReadRecord(CURRENT_DEVICE_ID, "Book B", "Author", 0L, 200L),
+            ReadRecord(CURRENT_DEVICE_ID, bookAUrl, "Book A", "Author", 3_600_000L, 500L),
+            ReadRecord(CURRENT_DEVICE_ID, bookBUrl, "Book B", "Author", 0L, 200L),
         )
         dao.insertDetail(
-            ReadRecordDetail(CURRENT_DEVICE_ID, "Book A", "Author", "2026-05-03", 120_000L, 0L, 100L, 200L),
+            ReadRecordDetail(CURRENT_DEVICE_ID, bookAUrl, "Book A", "Author", "2026-05-03", 120_000L, 0L, 100L, 200L),
         )
         dao.insertDetail(
-            ReadRecordDetail(CURRENT_DEVICE_ID, "Book B", "Author", "2026-05-03", 180_000L, 0L, 100L, 200L),
+            ReadRecordDetail(CURRENT_DEVICE_ID, bookBUrl, "Book B", "Author", "2026-05-03", 180_000L, 0L, 100L, 200L),
         )
 
         val normalized = repository.getRecordsWithDetailTime("").first()
@@ -480,18 +616,39 @@ class ReadRecordRepositoryTest {
         assertEquals(180_000L, normalized.first { it.bookName == "Book B" }.readTime)
     }
 
+    @Test
+    fun getMergeCandidatesOnlyReturnsOtherDevicesOfSameBook() = runBlocking {
+        val dao = FakeReadRecordDao()
+        val repository = ReadRecordRepository(dao) { CURRENT_DEVICE_ID }
+        val bookUrl = "https://test.local/shared-book"
+        dao.insert(
+            ReadRecord(CURRENT_DEVICE_ID, bookUrl, "Shared Book", "Author", 100_000L, 1_000L),
+            ReadRecord("pad", bookUrl, "Shared Book", "Author", 200_000L, 2_000L),
+            ReadRecord("pad", "https://other.local/shared-book", "Shared Book", "Author", 300_000L, 3_000L),
+        )
+
+        val candidates = repository.getMergeCandidates(dao.getReadRecord(CURRENT_DEVICE_ID, bookUrl)!!)
+
+        assertEquals(listOf("pad"), candidates.map { it.deviceId })
+        assertEquals(listOf(bookUrl), candidates.map { it.bookUrl })
+    }
+
+    /**
+     * 内存 Fake：主键语义与 Room 对齐为 (deviceId, bookUrl)，同名不同源的记录互不覆盖。
+     */
     private class FakeReadRecordDao : ReadRecordDao {
         private val records = mutableListOf<ReadRecord>()
         private val details = mutableListOf<ReadRecordDetail>()
         private val sessions = mutableListOf<ReadRecordSession>()
         private var nextSessionId = 1L
+        private val dateFormatter = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+
+        private fun formatDate(time: Long): String = dateFormatter.format(Date(time))
 
         override suspend fun insert(vararg readRecord: ReadRecord) {
             readRecord.forEach { record ->
                 records.removeAll {
-                    it.deviceId == record.deviceId &&
-                        it.bookName == record.bookName &&
-                        it.bookAuthor == record.bookAuthor
+                    it.deviceId == record.deviceId && it.bookUrl == record.bookUrl
                 }
                 records.add(record.copy())
             }
@@ -504,8 +661,7 @@ class ReadRecordRepositoryTest {
         override suspend fun insertDetail(detail: ReadRecordDetail) {
             details.removeAll {
                 it.deviceId == detail.deviceId &&
-                    it.bookName == detail.bookName &&
-                    it.bookAuthor == detail.bookAuthor &&
+                    it.bookUrl == detail.bookUrl &&
                     it.date == detail.date
             }
             details.add(detail.copy())
@@ -541,9 +697,7 @@ class ReadRecordRepositoryTest {
         override suspend fun delete(vararg record: ReadRecord) {
             record.forEach { target ->
                 records.removeAll {
-                    it.deviceId == target.deviceId &&
-                        it.bookName == target.bookName &&
-                        it.bookAuthor == target.bookAuthor
+                    it.deviceId == target.deviceId && it.bookUrl == target.bookUrl
                 }
             }
         }
@@ -551,8 +705,7 @@ class ReadRecordRepositoryTest {
         override suspend fun deleteDetail(detail: ReadRecordDetail) {
             details.removeAll {
                 it.deviceId == detail.deviceId &&
-                    it.bookName == detail.bookName &&
-                    it.bookAuthor == detail.bookAuthor &&
+                    it.bookUrl == detail.bookUrl &&
                     it.date == detail.date
             }
         }
@@ -573,22 +726,18 @@ class ReadRecordRepositoryTest {
             sessions.clear()
         }
 
-        override suspend fun deleteByNameAndAuthor(bookName: String, bookAuthor: String) {
-            records.removeAll { it.bookName == bookName && it.bookAuthor == bookAuthor }
+        override suspend fun deleteByBookUrl(bookUrl: String) {
+            records.removeAll { it.bookUrl == bookUrl }
         }
 
-        override suspend fun getReadRecord(deviceId: String, bookName: String, bookAuthor: String): ReadRecord? = records.firstOrNull {
-            it.deviceId == deviceId && it.bookName == bookName && it.bookAuthor == bookAuthor
+        override suspend fun getReadRecord(deviceId: String, bookUrl: String): ReadRecord? = records.firstOrNull {
+            it.deviceId == deviceId && it.bookUrl == bookUrl
         }?.copy()
 
         override suspend fun getReadRecordsByName(bookName: String): List<ReadRecord> = records.filter { it.bookName == bookName }.map { it.copy() }
 
-        override suspend fun getReadRecordsByNameExcludingTarget(
-            bookName: String,
-            excludeDeviceId: String,
-            excludeAuthor: String,
-        ): List<ReadRecord> = records.filter {
-            it.bookName == bookName && !(it.deviceId == excludeDeviceId && it.bookAuthor == excludeAuthor)
+        override suspend fun getReadRecordsExcludingDevice(bookUrl: String, excludeDeviceId: String): List<ReadRecord> = records.filter {
+            it.bookUrl == bookUrl && it.deviceId != excludeDeviceId
         }.map { it.copy() }
 
         override suspend fun getAllReadRecordsList(): List<ReadRecord> = records.map { it.copy() }
@@ -597,22 +746,22 @@ class ReadRecordRepositoryTest {
 
         override fun getCalculatedTotalReadTime(): Flow<Long> {
             val detailSums = details.groupBy {
-                Triple(it.deviceId, it.bookName, it.bookAuthor)
+                it.deviceId to it.bookUrl
             }.mapValues { (_, grouped) -> grouped.sumOf { it.readTime } }
             val total = records.sumOf { record ->
-                val key = Triple(record.deviceId, record.bookName, record.bookAuthor)
+                val key = record.deviceId to record.bookUrl
                 maxOf(record.readTime, detailSums[key] ?: 0L)
             }
             return flowOf(total)
         }
 
-        override fun getReadTimeFlow(deviceId: String, bookName: String, bookAuthor: String): Flow<Long?> = flowOf(
+        override fun getReadTimeFlow(deviceId: String, bookUrl: String): Flow<Long?> = flowOf(
             records.firstOrNull {
-                it.deviceId == deviceId && it.bookName == bookName && it.bookAuthor == bookAuthor
+                it.deviceId == deviceId && it.bookUrl == bookUrl
             }?.readTime,
         )
 
-        override suspend fun getReadTime(deviceId: String, bookName: String, bookAuthor: String): Long? = getReadRecord(deviceId, bookName, bookAuthor)?.readTime
+        override suspend fun getReadTime(deviceId: String, bookUrl: String): Long? = getReadRecord(deviceId, bookUrl)?.readTime
 
         override fun getAllReadRecordsSortedByLastRead(): Flow<List<ReadRecord>> = flowOf(records.sortedByDescending { it.lastRead }.map { it.copy() })
 
@@ -630,18 +779,16 @@ class ReadRecordRepositoryTest {
 
         override suspend fun getDetail(
             deviceId: String,
-            bookName: String,
-            bookAuthor: String,
+            bookUrl: String,
             date: String,
         ): ReadRecordDetail? = details.firstOrNull {
             it.deviceId == deviceId &&
-                it.bookName == bookName &&
-                it.bookAuthor == bookAuthor &&
+                it.bookUrl == bookUrl &&
                 it.date == date
         }?.copy()
 
-        override suspend fun getDetailsByBook(deviceId: String, bookName: String, bookAuthor: String): List<ReadRecordDetail> = details.filter {
-            it.deviceId == deviceId && it.bookName == bookName && it.bookAuthor == bookAuthor
+        override suspend fun getDetailsByBook(deviceId: String, bookUrl: String): List<ReadRecordDetail> = details.filter {
+            it.deviceId == deviceId && it.bookUrl == bookUrl
         }.map { it.copy() }
 
         override fun getAllDetails(): Flow<List<ReadRecordDetail>> = flowOf(details.sortedByDescending { it.date }.map { it.copy() })
@@ -663,9 +810,9 @@ class ReadRecordRepositoryTest {
                 .map { it.copy() },
         )
 
-        override suspend fun deleteDetailsByBook(deviceId: String, bookName: String, bookAuthor: String) {
+        override suspend fun deleteDetailsByBook(deviceId: String, bookUrl: String) {
             details.removeAll {
-                it.deviceId == deviceId && it.bookName == bookName && it.bookAuthor == bookAuthor
+                it.deviceId == deviceId && it.bookUrl == bookUrl
             }
         }
 
@@ -682,49 +829,46 @@ class ReadRecordRepositoryTest {
 
         override fun getSessionsCount(): Int = sessions.size
 
-        override fun getSessionsByBookFlow(deviceId: String, bookName: String, bookAuthor: String): Flow<List<ReadRecordSession>> = flowOf(
+        override fun getSessionsByBookFlow(deviceId: String, bookUrl: String): Flow<List<ReadRecordSession>> = flowOf(
             sessions.filter {
-                it.deviceId == deviceId && it.bookName == bookName && it.bookAuthor == bookAuthor
+                it.deviceId == deviceId && it.bookUrl == bookUrl
             }.map { it.copy() },
         )
 
-        override suspend fun getSessionsByBook(deviceId: String, bookName: String, bookAuthor: String): List<ReadRecordSession> = sessions.filter {
-            it.deviceId == deviceId && it.bookName == bookName && it.bookAuthor == bookAuthor
+        override suspend fun getSessionsByBook(deviceId: String, bookUrl: String): List<ReadRecordSession> = sessions.filter {
+            it.deviceId == deviceId && it.bookUrl == bookUrl
         }.map { it.copy() }
 
         override suspend fun getSessionsByBookAndDate(
             deviceId: String,
-            bookName: String,
-            bookAuthor: String,
+            bookUrl: String,
             date: String,
-        ): List<ReadRecordSession> = getSessionsByBook(deviceId, bookName, bookAuthor).filter {
-            java.text.SimpleDateFormat("yyyy-MM-dd").format(java.util.Date(it.startTime)) == date
+        ): List<ReadRecordSession> = getSessionsByBook(deviceId, bookUrl).filter {
+            formatDate(it.startTime) == date
         }
 
         override suspend fun getSessionExact(
             deviceId: String,
-            bookName: String,
-            bookAuthor: String,
+            bookUrl: String,
             startTime: Long,
             endTime: Long,
             words: Long,
         ): ReadRecordSession? = sessions.firstOrNull {
             it.deviceId == deviceId &&
-                it.bookName == bookName &&
-                it.bookAuthor == bookAuthor &&
+                it.bookUrl == bookUrl &&
                 it.startTime == startTime &&
                 it.endTime == endTime &&
                 it.words == words
         }?.copy()
 
-        override suspend fun deleteSessionsByBook(deviceId: String, bookName: String, bookAuthor: String) {
+        override suspend fun deleteSessionsByBook(deviceId: String, bookUrl: String) {
             sessions.removeAll {
-                it.deviceId == deviceId && it.bookName == bookName && it.bookAuthor == bookAuthor
+                it.deviceId == deviceId && it.bookUrl == bookUrl
             }
         }
 
         override suspend fun getDistinctSessionIdentities(): List<SessionIdentity> {
-            return sessions.map { SessionIdentity(it.deviceId, it.bookName, it.bookAuthor) }.distinct()
+            return sessions.map { SessionIdentity(it.deviceId, it.bookUrl) }.distinct()
         }
 
         override suspend fun deleteSessionsByIds(ids: List<Long>) {
@@ -733,15 +877,13 @@ class ReadRecordRepositoryTest {
 
         override suspend fun deleteSessionsByBookAndDate(
             deviceId: String,
-            bookName: String,
-            bookAuthor: String,
+            bookUrl: String,
             date: String,
         ) {
             sessions.removeAll {
                 it.deviceId == deviceId &&
-                    it.bookName == bookName &&
-                    it.bookAuthor == bookAuthor &&
-                    java.text.SimpleDateFormat("yyyy-MM-dd").format(java.util.Date(it.startTime)) == date
+                    it.bookUrl == bookUrl &&
+                    formatDate(it.startTime) == date
             }
         }
 
@@ -759,18 +901,14 @@ class ReadRecordRepositoryTest {
             sessions.removeAll { it.bookName.isBlank() }
         }
 
-        override suspend fun updateAuthorByBookName(deviceId: String, bookName: String, author: String) {
-            records.indices.forEach { index ->
-                val record = records[index]
-                if (record.deviceId == deviceId && record.bookName == bookName && record.bookAuthor.isEmpty()) {
-                    records[index] = record.copy(bookAuthor = author)
-                }
-            }
-        }
-
-        override suspend fun getBookReadTimes(): List<BookReadTime> = details.groupBy { it.bookName to it.bookAuthor }
-            .map { (identity, grouped) ->
-                BookReadTime(identity.first, identity.second, grouped.sumOf { it.readTime })
+        override suspend fun getBookReadTimes(): List<BookReadTime> = details.groupBy { it.bookUrl }
+            .map { (bookUrl, grouped) ->
+                BookReadTime(
+                    bookUrl,
+                    grouped.first().bookName,
+                    grouped.first().bookAuthor,
+                    grouped.sumOf { it.readTime },
+                )
             }
 
         override suspend fun deleteReadRecord(record: ReadRecord) {
@@ -790,7 +928,7 @@ class ReadRecordRepositoryTest {
 
         override fun getBookCountByDate(date: String): Flow<Int> = flowOf(
             details.filter { it.date == date }
-                .map { Triple(it.deviceId, it.bookName, it.bookAuthor) }
+                .map { it.deviceId to it.bookUrl }
                 .distinct()
                 .size,
         )
@@ -816,11 +954,10 @@ class ReadRecordRepositoryTest {
             limit: Int,
             offset: Int,
         ): List<ReadRecordSession> {
-            val sdf = java.text.SimpleDateFormat("yyyy-MM-dd")
             return sessions
                 .filter { s ->
                     (query.isEmpty() || s.bookName.contains(query) || s.bookAuthor.contains(query)) &&
-                        (dateFilter == null || sdf.format(java.util.Date(s.startTime)) == dateFilter)
+                        (dateFilter == null || formatDate(s.startTime) == dateFilter)
                 }
                 .sortedByDescending { it.startTime }
                 .drop(offset)
@@ -834,11 +971,10 @@ class ReadRecordRepositoryTest {
             beforeTimestamp: Long?,
             limit: Int,
         ): List<ReadRecordSession> {
-            val sdf = java.text.SimpleDateFormat("yyyy-MM-dd")
             return sessions
                 .filter { s ->
                     (query.isEmpty() || s.bookName.contains(query) || s.bookAuthor.contains(query)) &&
-                        (dateFilter == null || sdf.format(java.util.Date(s.startTime)) == dateFilter) &&
+                        (dateFilter == null || formatDate(s.startTime) == dateFilter) &&
                         (beforeTimestamp == null || s.startTime < beforeTimestamp)
                 }
                 .sortedByDescending { it.startTime }
@@ -848,7 +984,7 @@ class ReadRecordRepositoryTest {
 
         override fun getRecordsWithDetailTime(query: String): Flow<List<ReadRecord>> {
             val detailSums = details.groupBy {
-                Triple(it.deviceId, it.bookName, it.bookAuthor)
+                it.deviceId to it.bookUrl
             }.mapValues { (_, grouped) -> grouped.sumOf { it.readTime } }
             return flowOf(
                 records
@@ -856,7 +992,7 @@ class ReadRecordRepositoryTest {
                         query.isEmpty() || r.bookName.contains(query) || r.bookAuthor.contains(query)
                     }
                     .map { r ->
-                        val key = Triple(r.deviceId, r.bookName, r.bookAuthor)
+                        val key = r.deviceId to r.bookUrl
                         r.copy(readTime = maxOf(r.readTime, detailSums[key] ?: 0L))
                     }
                     .sortedByDescending { it.lastRead },
@@ -868,17 +1004,16 @@ class ReadRecordRepositoryTest {
                 d.date == date &&
                     (query.isEmpty() || d.bookName.contains(query) || d.bookAuthor.contains(query))
             }
-                .groupBy { Triple(it.deviceId, it.bookName, it.bookAuthor) }
+                .groupBy { it.deviceId to it.bookUrl }
                 .map { (identity, grouped) ->
                     val record = records.firstOrNull {
-                        it.deviceId == identity.first &&
-                            it.bookName == identity.second &&
-                            it.bookAuthor == identity.third
+                        it.deviceId == identity.first && it.bookUrl == identity.second
                     }
                     ReadRecord(
                         deviceId = identity.first,
-                        bookName = identity.second,
-                        bookAuthor = identity.third,
+                        bookUrl = identity.second,
+                        bookName = grouped.first().bookName,
+                        bookAuthor = grouped.first().bookAuthor,
                         readTime = grouped.sumOf { it.readTime },
                         lastRead = grouped.maxOf { it.lastReadTime },
                         durChapterTitle = record?.durChapterTitle ?: "",
@@ -890,14 +1025,13 @@ class ReadRecordRepositoryTest {
 
         override fun getBookReadTimeCalculated(
             deviceId: String,
-            bookName: String,
-            bookAuthor: String,
+            bookUrl: String,
         ): Flow<Long> {
             val recordTime = records.firstOrNull {
-                it.deviceId == deviceId && it.bookName == bookName && it.bookAuthor == bookAuthor
+                it.deviceId == deviceId && it.bookUrl == bookUrl
             }?.readTime ?: 0L
             val detailTime = details.filter {
-                it.deviceId == deviceId && it.bookName == bookName && it.bookAuthor == bookAuthor
+                it.deviceId == deviceId && it.bookUrl == bookUrl
             }.sumOf { it.readTime }
             return flowOf(maxOf(recordTime, detailTime))
         }

@@ -484,25 +484,25 @@ class ReadRecordViewModel : ViewModel() {
         }
     }
 
-    fun mergeAllSameNameRecords(onResult: (Int) -> Unit) {
+    fun mergeSameBookRecords(onResult: (Int) -> Unit) {
         viewModelScope.launch {
-            onResult(repository.mergeAllSameNameRecords())
+            onResult(repository.mergeSameBookRecords())
         }
     }
 
     fun enterSelectionMode(record: ReadRecord) {
         _isSelectionMode.value = true
-        _selectedRecords.value = setOf(recordIdentity(record.deviceId, record.bookName, record.bookAuthor))
+        _selectedRecords.value = setOf(recordIdentity(record.deviceId, record.bookUrl, record.bookName))
     }
 
     fun enterSelectionMode(detail: ReadRecordDetail) {
         _isSelectionMode.value = true
-        _selectedRecords.value = setOf(recordIdentity(detail.deviceId, detail.bookName, detail.bookAuthor))
+        _selectedRecords.value = setOf(recordIdentity(detail.deviceId, detail.bookUrl, detail.bookName))
     }
 
     fun enterSelectionMode(session: ReadRecordSession) {
         _isSelectionMode.value = true
-        _selectedRecords.value = setOf(recordIdentity(session.deviceId, session.bookName, session.bookAuthor))
+        _selectedRecords.value = setOf(recordIdentity(session.deviceId, session.bookUrl, session.bookName))
     }
 
     fun exitSelectionMode() {
@@ -511,17 +511,17 @@ class ReadRecordViewModel : ViewModel() {
     }
 
     fun toggleRecordSelection(record: ReadRecord) {
-        val identity = recordIdentity(record.deviceId, record.bookName, record.bookAuthor)
+        val identity = recordIdentity(record.deviceId, record.bookUrl, record.bookName)
         toggleIdentitySelection(identity)
     }
 
     fun toggleRecordSelection(detail: ReadRecordDetail) {
-        val identity = recordIdentity(detail.deviceId, detail.bookName, detail.bookAuthor)
+        val identity = recordIdentity(detail.deviceId, detail.bookUrl, detail.bookName)
         toggleIdentitySelection(identity)
     }
 
     fun toggleRecordSelection(session: ReadRecordSession) {
-        val identity = recordIdentity(session.deviceId, session.bookName, session.bookAuthor)
+        val identity = recordIdentity(session.deviceId, session.bookUrl, session.bookName)
         toggleIdentitySelection(identity)
     }
 
@@ -544,28 +544,28 @@ class ReadRecordViewModel : ViewModel() {
             DisplayMode.LATEST -> {
                 allIdentities.addAll(
                     uiState.value.latestRecords.map {
-                        recordIdentity(it.deviceId, it.bookName, it.bookAuthor)
+                        recordIdentity(it.deviceId, it.bookUrl, it.bookName)
                     },
                 )
             }
             DisplayMode.READ_TIME -> {
                 allIdentities.addAll(
                     uiState.value.readTimeRecords.map {
-                        recordIdentity(it.deviceId, it.bookName, it.bookAuthor)
+                        recordIdentity(it.deviceId, it.bookUrl, it.bookName)
                     },
                 )
             }
             DisplayMode.AGGREGATE -> {
                 allIdentities.addAll(
                     uiState.value.groupedRecords.values.flatten().map {
-                        recordIdentity(it.deviceId, it.bookName, it.bookAuthor)
+                        recordIdentity(it.deviceId, it.bookUrl, it.bookName)
                     },
                 )
             }
             DisplayMode.TIMELINE -> {
                 allIdentities.addAll(
                     uiState.value.timelineRecords.values.flatten().map {
-                        recordIdentity(it.deviceId, it.bookName, it.bookAuthor)
+                        recordIdentity(it.deviceId, it.bookUrl, it.bookName)
                     },
                 )
             }
@@ -613,16 +613,16 @@ class ReadRecordViewModel : ViewModel() {
         return record
     }
 
-    fun isSelected(record: ReadRecord): Boolean = _selectedRecords.value.contains(recordIdentity(record.deviceId, record.bookName, record.bookAuthor))
+    fun isSelected(record: ReadRecord): Boolean = _selectedRecords.value.contains(recordIdentity(record.deviceId, record.bookUrl, record.bookName))
 
-    fun isSelected(detail: ReadRecordDetail): Boolean = _selectedRecords.value.contains(recordIdentity(detail.deviceId, detail.bookName, detail.bookAuthor))
+    fun isSelected(detail: ReadRecordDetail): Boolean = _selectedRecords.value.contains(recordIdentity(detail.deviceId, detail.bookUrl, detail.bookName))
 
-    fun isSelected(session: ReadRecordSession): Boolean = _selectedRecords.value.contains(recordIdentity(session.deviceId, session.bookName, session.bookAuthor))
+    fun isSelected(session: ReadRecordSession): Boolean = _selectedRecords.value.contains(recordIdentity(session.deviceId, session.bookUrl, session.bookName))
 
     private fun cacheKey(bookName: String, bookAuthor: String) = "$bookName|$bookAuthor"
 }
 
-private fun recordIdentity(deviceId: String, bookName: String, bookAuthor: String): RecordIdentity = Triple(deviceId, bookName, bookAuthor)
+private fun recordIdentity(deviceId: String, bookUrl: String, bookName: String): RecordIdentity = Triple(deviceId, bookUrl, bookName)
 
 /**
  * 当前连续阅读天数：从今天（或昨天）开始往前数，连续有阅读记录的最大天数。

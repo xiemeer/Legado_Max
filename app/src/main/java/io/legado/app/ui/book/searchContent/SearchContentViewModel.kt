@@ -15,7 +15,15 @@ import kotlinx.coroutines.ensureActive
 
 class SearchContentViewModel(application: Application) : BaseViewModel(application) {
     companion object {
-        var replaceEnabled: Boolean = false
+        /**
+         * null = 跟随当前书籍的「使用替换规则」，与阅读页正文保持一致。
+         *
+         * 阅读页调用 [ContentProcessor.getContent] 时传 useReplace=true（内部再与书的
+         * getUseReplaceRule() 取交），而全文搜索过去这里写死 false。于是从阅读页复制出来的
+         * 文字（已跑过净化规则）在全文搜索里搜不到——典型例子就是规则生成的 ·、： 等标点。
+         * 用户手动切过开关后才按用户的选择走。
+         */
+        var replaceEnabled: Boolean? = null
         var regexReplace: Boolean = false
     }
     var bookUrl: String = ""
@@ -53,7 +61,7 @@ class SearchContentViewModel(application: Application) : BaseViewModel(applicati
         }
         currentCoroutineContext().ensureActive()
         val mContent = contentProcessor!!.getContent(
-            book, chapter, chapterContent, useReplace = replaceEnabled
+            book, chapter, chapterContent, useReplace = replaceEnabled ?: true
         ).toString()
         val positions = searchPosition(mContent, query)
         positions.forEachIndexed { index, position ->

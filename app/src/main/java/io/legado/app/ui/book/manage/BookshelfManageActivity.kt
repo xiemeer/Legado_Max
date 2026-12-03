@@ -22,6 +22,7 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.data.entities.BookSource
 import io.legado.app.databinding.ActivityArrangeBookBinding
+import io.legado.app.help.book.BookSortEngine
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.config.LocalConfig
@@ -227,27 +228,22 @@ class BookshelfManageActivity :
         booksFlowJob = lifecycleScope.launch {
             val bookSort = AppConfig.getBookSortByGroupId(viewModel.groupId)
             appDb.bookDao.flowByGroup(viewModel.groupId).map { list ->
-                when (bookSort) {
-                    1 -> list.sortedByDescending {
-                        it.latestChapterTime
-                    }
-
-                    2 -> list.sortedWith { o1, o2 ->
-                        o1.name.cnCompare(o2.name)
-                    }
-
-                    3 -> list.sortedBy {
-                        it.order
-                    }
-
-                    4 -> list.sortedByDescending {
-                        max(it.latestChapterTime, it.durChapterTime)
-                    }
-
-                    else -> list.sortedByDescending {
-                        it.durChapterTime
-                    }
-                }
+                // 与书架共用同一套排序逻辑，新增/逆序选项不会只生效在一处
+                BookSortEngine.sort(
+                    list = list,
+                    bookSort = bookSort,
+                    keyOf = {
+                        BookSortEngine.SortKey(
+                            name = it.name,
+                            author = it.author,
+                            order = it.order,
+                            durChapterTime = it.durChapterTime,
+                            latestChapterTime = it.latestChapterTime,
+                        )
+                    },
+                    nameCompare = { a, b -> a.cnCompare(b) },
+                    authorCompare = { a, b -> a.cnCompare(b) },
+                )
             }.catch {
                 AppLog.put("书架管理界面获取书籍列表失败\n${it.localizedMessage}", it)
             }.flowOn(IO)

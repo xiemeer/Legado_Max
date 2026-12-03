@@ -222,7 +222,11 @@ class ChapterListFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_chapt
                     else -> appDb.bookChapterDao.search(viewModel.bookUrl, searchKey, 0, end)
                 }
             }.let {
-                adapter.setChapterItems(it, applyCollapse = searchKey.isNullOrBlank())
+                adapter.setChapterItems(
+                    it,
+                    applyCollapse = searchKey.isNullOrBlank(),
+                    rebuildOrder = searchKey.isNullOrBlank(),
+                )
                 if (searchKey.isNullOrBlank()) {
                     book?.let(::updateCurrentChapterInfo)
                     // 全量刷新时重新扫描缓存文件, 确保缓存状态图标与实际文件同步

@@ -12,6 +12,7 @@ import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.databinding.ItemChapterListBinding
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.ChapterIndexLabel
 import io.legado.app.help.book.ContentProcessor
 import io.legado.app.help.config.AppConfig
 import io.legado.app.help.coroutine.Coroutine
@@ -36,6 +37,8 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
     private val handler = Handler(Looper.getMainLooper())
 
     private var fullItems: List<BookChapter> = emptyList()
+    /** 全书序号表：只由全量目录重建，搜索结果视图沿用同一份表保持全书编号 */
+    private var chapterOrderMap: Map<Int, Int> = emptyMap()
     private val collapsedVolumes = mutableSetOf<Int>()
     private var pendingVolumeToggleIndex: Int? = null
 
@@ -81,7 +84,15 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
         callback.onListChanged()
     }
 
-    fun setChapterItems(items: List<BookChapter>, applyCollapse: Boolean = true) {
+    fun setChapterItems(
+        items: List<BookChapter>,
+        applyCollapse: Boolean = true,
+        rebuildOrder: Boolean = true,
+    ) {
+        // 序号表只认全量目录；搜索结果命中全量中的若干章，沿用全量序号
+        if (rebuildOrder) {
+            chapterOrderMap = ChapterIndexLabel.buildOrderMap(items)
+        }
         fullItems = items
         if (applyCollapse) {
             resetCollapsedVolumes()
@@ -259,6 +270,15 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
         return displayTitleMap[chapter.title] ?: chapter.title
     }
 
+    /** 仅供 TextView 展示：开关打开时加全书序号，关闭时与纯标题完全一致 */
+    private fun visibleTitle(chapter: BookChapter): String {
+        if (!AppConfig.tocShowChapterIndex) return getDisplayTitle(chapter)
+        return ChapterIndexLabel.decorate(
+            getDisplayTitle(chapter),
+            chapterOrderMap[chapter.index],
+        )
+    }
+
     override fun getViewBinding(parent: ViewGroup): ItemChapterListBinding {
         return ItemChapterListBinding.inflate(inflater, parent, false)
     }
@@ -284,7 +304,7 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
                     context.getCompatColor(R.color.primaryText)
                 }
                 tvChapterName.setTextColor(textColor)
-                tvChapterName.text = getDisplayTitle(item)
+                tvChapterName.text = visibleTitle(item)
                 tvChapterName.isSingleLine = !AppConfig.tocShowFullChapterName
                 if (item.isVolume) {
                     if (isCurrentVol) {
@@ -328,8 +348,8 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
 
                 upHasCache(binding, isDur, cached, downloaded)
             } else {
-                // 仅当 displayTitle 与当前文本不同时才赋值, 避免无意义重绘
-                val displayTitle = getDisplayTitle(item)
+                // 仅当展示文本与当前文本不同时才赋值, 避免无意义重绘
+                val displayTitle = visibleTitle(item)
                 if (tvChapterName.text?.toString() != displayTitle) {
                     tvChapterName.text = displayTitle
                 }

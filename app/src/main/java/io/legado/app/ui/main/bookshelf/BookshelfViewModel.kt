@@ -213,7 +213,7 @@ class BookshelfViewModel(application: Application) : BaseViewModel(application) 
             GSON.fromJsonArray<Map<String, String?>>(json).getOrThrow().forEach { bookInfo ->
                 val name = bookInfo["name"] ?: ""
                 val author = bookInfo["author"] ?: ""
-                if (name.isEmpty() || appDb.bookDao.has(name, author)) {
+                if (name.isEmpty() || appDb.bookDao.hasWebBook(name, author)) {
                     return@forEach
                 }
                 semaphore.withPermit {

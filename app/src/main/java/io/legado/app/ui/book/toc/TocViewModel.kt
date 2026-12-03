@@ -106,7 +106,7 @@ class TocViewModel(application: Application) : BaseViewModel(application) {
             val doc = FileDoc.fromUri(treeUri, true)
             doc.createFileIfNotExist(fileName).writeText(
                 GSON.toJson(
-                    appDb.bookmarkDao.getByBook(book.name, book.author)
+                    appDb.bookmarkDao.getByBook(book.bookUrl)
                 )
             )
         }.onError {
@@ -127,7 +127,7 @@ class TocViewModel(application: Application) : BaseViewModel(application) {
                 .getOrThrow()
             fileDoc.use { outputStream ->
                 outputStream.write("## ${book.name} ${book.author}\n\n".toByteArray())
-                appDb.bookmarkDao.getByBook(book.name, book.author).forEach {
+                appDb.bookmarkDao.getByBook(book.bookUrl).forEach {
                     outputStream.write("#### ${it.chapterName}\n\n".toByteArray())
                     outputStream.write("###### 原文\n ${it.bookText}\n\n".toByteArray())
                     outputStream.write("###### 摘要\n ${it.content}\n\n".toByteArray())

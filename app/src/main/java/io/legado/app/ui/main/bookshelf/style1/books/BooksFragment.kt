@@ -23,6 +23,7 @@ import io.legado.app.data.dao.BookShelfDisplay
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.databinding.FragmentBooksBinding
+import io.legado.app.help.book.BookSortEngine
 import io.legado.app.help.book.BookTagMatcher
 import io.legado.app.help.book.toSmartTagSnapshot
 import io.legado.app.help.config.AppConfig
@@ -52,7 +53,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.max
 
 /**
  * 书架界面（style1 内层分组页）。
@@ -190,16 +190,22 @@ class BooksFragment() : BaseFragment(R.layout.fragment_books) {
         val appContext = requireContext().applicationContext
         booksFlowJob = viewLifecycleOwner.lifecycleScope.launch {
             appDb.bookDao.flowShelfByGroup(groupId).map { list ->
-                val sorted = when (bookSort) {
-                    1 -> list.sortedByDescending { it.latestChapterTime }
-                    2 -> list.sortedWith { o1, o2 -> o1.name.cnCompare(o2.name) }
-                    3 -> list.sortedBy { it.order }
-                    // 综合排序 issue #3192
-                    4 -> list.sortedByDescending { max(it.latestChapterTime, it.durChapterTime) }
-                    5 -> list.sortedWith { o1, o2 -> o1.author.cnCompare(o2.author) }
-                    // SQL 已按 durChapterTime DESC 排序，无需再排
-                    else -> list
-                }
+                // 排序逻辑集中在 BookSortEngine，书架与管理页共用，避免两处分支漂移
+                val sorted = BookSortEngine.sort(
+                    list = list,
+                    bookSort = bookSort,
+                    keyOf = {
+                        BookSortEngine.SortKey(
+                            name = it.name,
+                            author = it.author,
+                            order = it.order,
+                            durChapterTime = it.durChapterTime,
+                            latestChapterTime = it.latestChapterTime,
+                        )
+                    },
+                    nameCompare = { a, b -> a.cnCompare(b) },
+                    authorCompare = { a, b -> a.cnCompare(b) },
+                )
                 val filtered = applyTagFilter(sorted, appContext)
                 val items = buildBookshelfBookItems(
                     context = appContext,

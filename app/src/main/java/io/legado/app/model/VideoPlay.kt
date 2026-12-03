@@ -252,6 +252,7 @@ object VideoPlay : CoroutineScope by MainScope() {
         val book = book ?: return
         ReadSessionRecorder.onReadStart(
             deviceId = AppConst.androidId,
+            bookUrl = book.bookUrl,
             bookName = book.name,
             bookAuthor = book.author,
             chapterTitle = book.durChapterTitle.orEmpty(),
@@ -266,6 +267,7 @@ object VideoPlay : CoroutineScope by MainScope() {
         val book = book ?: return
         ReadSessionRecorder.onReadTick(
             deviceId = AppConst.androidId,
+            bookUrl = book.bookUrl,
             bookName = book.name,
             bookAuthor = book.author,
             chapterTitle = book.durChapterTitle.orEmpty(),

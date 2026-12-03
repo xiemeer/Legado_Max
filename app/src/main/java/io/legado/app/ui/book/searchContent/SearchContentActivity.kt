@@ -84,7 +84,8 @@ class SearchContentActivity :
     }
 
     override fun onMenuOpened(featureId: Int, menu: Menu): Boolean {
-        menu.findItem(R.id.menu_enable_replace)?.isChecked = SearchContentViewModel.replaceEnabled
+        menu.findItem(R.id.menu_enable_replace)?.isChecked =
+            SearchContentViewModel.replaceEnabled ?: viewModel.book?.getUseReplaceRule() ?: true
         menu.findItem(R.id.menu_enable_regex)?.isChecked = SearchContentViewModel.regexReplace
         return super.onMenuOpened(featureId, menu)
     }
@@ -92,8 +93,10 @@ class SearchContentActivity :
     override fun onCompatOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             R.id.menu_enable_replace -> {
-                SearchContentViewModel.replaceEnabled = !SearchContentViewModel.replaceEnabled
-                item.isChecked = SearchContentViewModel.replaceEnabled
+                val current = SearchContentViewModel.replaceEnabled
+                    ?: viewModel.book?.getUseReplaceRule() ?: true
+                SearchContentViewModel.replaceEnabled = !current
+                item.isChecked = !current
             }
             R.id.menu_enable_regex -> {
                 SearchContentViewModel.regexReplace = !SearchContentViewModel.regexReplace

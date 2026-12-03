@@ -180,7 +180,7 @@ fun ReadRecordScreen(
             text = { Text(stringResource(R.string.rr_merge_all_confirm)) },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.mergeAllSameNameRecords { mergedCount ->
+                    viewModel.mergeSameBookRecords { mergedCount ->
                         android.widget.Toast.makeText(
                             context,
                             if (mergedCount > 0) {

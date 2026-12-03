@@ -87,7 +87,9 @@ class TxtReplaceViewModel(application: Application) : AndroidViewModel(applicati
         }
         if (state.previewing) return
         viewModelScope.launch {
-            _uiState.update { it.copy(previewing = true, previewError = null, savedCount = null) }
+            _uiState.update {
+                it.copy(previewing = true, previewError = null, hint = null, suggestion = null, savedCount = null)
+            }
             runCatching {
                 repository.preview(
                     bookUrl = bookUrl,
@@ -105,11 +107,19 @@ class TxtReplaceViewModel(application: Application) : AndroidViewModel(applicati
                     _uiState.update { it.copy(previewing = false) }
                     return@onSuccess
                 }
+                // 零命中时分析原因：从阅读页复制的查找串常带段首缩进或已被替换规则改写
+                val diagnostic = if (preview.total == 0) {
+                    runCatching { repository.diagnose(bookUrl, state.find, state.options()) }.getOrNull()
+                } else {
+                    null
+                }
                 _uiState.update {
                     it.copy(
                         previewing = false,
                         preview = preview,
                         previewError = if (preview.total == 0) app.getString(R.string.txt_replace_no_match) else null,
+                        hint = diagnostic?.detail?.takeIf { detail -> detail.isNotBlank() },
+                        suggestion = diagnostic?.suggestion,
                     )
                 }
             }.onFailure { e ->
@@ -154,10 +164,19 @@ class TxtReplaceViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    /** 采纳诊断给出的查找串并立即重新预览，不用用户手动再点一次 */
+    fun applySuggestion() {
+        val suggestion = _uiState.value.suggestion ?: return
+        _uiState.update { it.copy(find = suggestion).resetPreview() }
+        preview()
+    }
+
     private fun TxtReplaceUiState.options() =
         TxtReplaceEngine.Options(regex = regex, ignoreCase = ignoreCase, dotAll = dotAll)
 
-    private fun TxtReplaceUiState.resetPreview() = copy(preview = null, previewError = null, savedCount = null)
+    private fun TxtReplaceUiState.resetPreview() = copy(
+        preview = null, previewError = null, hint = null, suggestion = null, savedCount = null
+    )
 
     private fun Throwable.toUserMessage(): String = when (this) {
         is PatternSyntaxException -> app.getString(R.string.txt_replace_regex_error, message.orEmpty())

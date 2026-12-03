@@ -8,6 +8,10 @@ import kotlinx.coroutines.flow.Flow
 
 /**
  * 阅读记录数据访问接口
+ *
+ * 书籍身份一律用 bookUrl：唯一索引放宽到 (name, author, origin) 后，
+ * 同名同作者可能对应多本书，按书名作者聚合会把两本的时长算到一起。
+ * bookName / bookAuthor 只作为展示与搜索字段保留。
  */
 @Dao
 interface ReadRecordDao {
@@ -54,11 +58,11 @@ interface ReadRecordDao {
     @Query("DELETE FROM readRecordSession")
     suspend fun clearSessions()
 
-    @Query("DELETE FROM readRecord WHERE bookName = :bookName AND bookAuthor = :bookAuthor")
-    suspend fun deleteByNameAndAuthor(bookName: String, bookAuthor: String)
+    @Query("DELETE FROM readRecord WHERE bookUrl = :bookUrl")
+    suspend fun deleteByBookUrl(bookUrl: String)
 
-    @Query("SELECT * FROM readRecord WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = :bookAuthor")
-    suspend fun getReadRecord(deviceId: String, bookName: String, bookAuthor: String): ReadRecord?
+    @Query("SELECT * FROM readRecord WHERE deviceId = :deviceId AND bookUrl = :bookUrl")
+    suspend fun getReadRecord(deviceId: String, bookUrl: String): ReadRecord?
 
     @Query("SELECT * FROM readRecord")
     suspend fun getAllReadRecordsList(): List<ReadRecord>
@@ -66,8 +70,8 @@ interface ReadRecordDao {
     @Query("SELECT * FROM readRecord WHERE bookName = :bookName")
     suspend fun getReadRecordsByName(bookName: String): List<ReadRecord>
 
-    @Query("SELECT * FROM readRecord WHERE bookName = :bookName AND NOT (deviceId = :excludeDeviceId AND bookAuthor = :excludeAuthor)")
-    suspend fun getReadRecordsByNameExcludingTarget(bookName: String, excludeDeviceId: String, excludeAuthor: String): List<ReadRecord>
+    @Query("SELECT * FROM readRecord WHERE bookUrl = :bookUrl AND deviceId != :excludeDeviceId")
+    suspend fun getReadRecordsExcludingDevice(bookUrl: String, excludeDeviceId: String): List<ReadRecord>
 
     @Query("SELECT SUM(readTime) FROM readRecord")
     fun getTotalReadTime(): Flow<Long?>
@@ -84,19 +88,18 @@ interface ReadRecordDao {
             "THEN detail_sums.total_detail_time " +
             "ELSE readRecord.readTime END), 0) " +
             "FROM readRecord " +
-            "LEFT JOIN (SELECT deviceId, bookName, bookAuthor, SUM(readTime) AS total_detail_time " +
-            "FROM readRecordDetail GROUP BY deviceId, bookName, bookAuthor) detail_sums " +
+            "LEFT JOIN (SELECT deviceId, bookUrl, SUM(readTime) AS total_detail_time " +
+            "FROM readRecordDetail GROUP BY deviceId, bookUrl) detail_sums " +
             "ON readRecord.deviceId = detail_sums.deviceId " +
-            "AND readRecord.bookName = detail_sums.bookName " +
-            "AND readRecord.bookAuthor = detail_sums.bookAuthor"
+            "AND readRecord.bookUrl = detail_sums.bookUrl"
     )
     fun getCalculatedTotalReadTime(): Flow<Long>
 
-    @Query("SELECT readTime FROM readRecord WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = :bookAuthor")
-    fun getReadTimeFlow(deviceId: String, bookName: String, bookAuthor: String): Flow<Long?>
+    @Query("SELECT readTime FROM readRecord WHERE deviceId = :deviceId AND bookUrl = :bookUrl")
+    fun getReadTimeFlow(deviceId: String, bookUrl: String): Flow<Long?>
 
-    @Query("SELECT readTime FROM readRecord WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = :bookAuthor")
-    suspend fun getReadTime(deviceId: String, bookName: String, bookAuthor: String): Long?
+    @Query("SELECT readTime FROM readRecord WHERE deviceId = :deviceId AND bookUrl = :bookUrl")
+    suspend fun getReadTime(deviceId: String, bookUrl: String): Long?
 
     @Query("SELECT * FROM readRecord ORDER BY lastRead DESC")
     fun getAllReadRecordsSortedByLastRead(): Flow<List<ReadRecord>>
@@ -110,11 +113,11 @@ interface ReadRecordDao {
     @Query("SELECT * FROM readRecord WHERE bookName LIKE '%' || :query || '%' OR bookAuthor LIKE '%' || :query || '%' ORDER BY lastRead DESC")
     fun searchReadRecordsByLastRead(query: String): Flow<List<ReadRecord>>
 
-    @Query("SELECT * FROM readRecordDetail WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = :bookAuthor AND date = :date")
-    suspend fun getDetail(deviceId: String, bookName: String, bookAuthor: String, date: String): ReadRecordDetail?
+    @Query("SELECT * FROM readRecordDetail WHERE deviceId = :deviceId AND bookUrl = :bookUrl AND date = :date")
+    suspend fun getDetail(deviceId: String, bookUrl: String, date: String): ReadRecordDetail?
 
-    @Query("SELECT * FROM readRecordDetail WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = :bookAuthor")
-    suspend fun getDetailsByBook(deviceId: String, bookName: String, bookAuthor: String): List<ReadRecordDetail>
+    @Query("SELECT * FROM readRecordDetail WHERE deviceId = :deviceId AND bookUrl = :bookUrl")
+    suspend fun getDetailsByBook(deviceId: String, bookUrl: String): List<ReadRecordDetail>
 
     @Query("SELECT * FROM readRecordDetail ORDER BY date DESC")
     fun getAllDetails(): Flow<List<ReadRecordDetail>>
@@ -141,8 +144,8 @@ interface ReadRecordDao {
     @Query("SELECT * FROM readRecordDetail WHERE bookName LIKE '%' || :query || '%' OR bookAuthor LIKE '%' || :query || '%' ORDER BY date DESC")
     fun searchDetails(query: String): Flow<List<ReadRecordDetail>>
 
-    @Query("DELETE FROM readRecordDetail WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = :bookAuthor")
-    suspend fun deleteDetailsByBook(deviceId: String, bookName: String, bookAuthor: String)
+    @Query("DELETE FROM readRecordDetail WHERE deviceId = :deviceId AND bookUrl = :bookUrl")
+    suspend fun deleteDetailsByBook(deviceId: String, bookUrl: String)
 
     @Query("SELECT * FROM readRecordSession ORDER BY startTime DESC")
     fun getAllSessions(): Flow<List<ReadRecordSession>>
@@ -185,40 +188,39 @@ interface ReadRecordDao {
         limit: Int
     ): List<ReadRecordSession>
 
-    @Query("SELECT * FROM readRecordSession WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = :bookAuthor ORDER BY startTime DESC")
-    fun getSessionsByBookFlow(deviceId: String, bookName: String, bookAuthor: String): Flow<List<ReadRecordSession>>
+    @Query("SELECT * FROM readRecordSession WHERE deviceId = :deviceId AND bookUrl = :bookUrl ORDER BY startTime DESC")
+    fun getSessionsByBookFlow(deviceId: String, bookUrl: String): Flow<List<ReadRecordSession>>
 
-    @Query("SELECT * FROM readRecordSession WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = :bookAuthor")
-    suspend fun getSessionsByBook(deviceId: String, bookName: String, bookAuthor: String): List<ReadRecordSession>
+    @Query("SELECT * FROM readRecordSession WHERE deviceId = :deviceId AND bookUrl = :bookUrl")
+    suspend fun getSessionsByBook(deviceId: String, bookUrl: String): List<ReadRecordSession>
 
-    @Query("SELECT * FROM readRecordSession WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = :bookAuthor AND date(startTime / 1000, 'unixepoch', 'localtime') = :date ORDER BY startTime DESC")
-    suspend fun getSessionsByBookAndDate(deviceId: String, bookName: String, bookAuthor: String, date: String): List<ReadRecordSession>
+    @Query("SELECT * FROM readRecordSession WHERE deviceId = :deviceId AND bookUrl = :bookUrl AND date(startTime / 1000, 'unixepoch', 'localtime') = :date ORDER BY startTime DESC")
+    suspend fun getSessionsByBookAndDate(deviceId: String, bookUrl: String, date: String): List<ReadRecordSession>
 
     @Query(
         "SELECT * FROM readRecordSession " +
-            "WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = :bookAuthor " +
+            "WHERE deviceId = :deviceId AND bookUrl = :bookUrl " +
             "AND startTime = :startTime AND endTime = :endTime AND words = :words LIMIT 1"
     )
     suspend fun getSessionExact(
         deviceId: String,
-        bookName: String,
-        bookAuthor: String,
+        bookUrl: String,
         startTime: Long,
         endTime: Long,
         words: Long
     ): ReadRecordSession?
 
-    @Query("SELECT DISTINCT deviceId, bookName, bookAuthor FROM readRecordSession")
+    @Query("SELECT DISTINCT deviceId, bookUrl FROM readRecordSession")
     suspend fun getDistinctSessionIdentities(): List<SessionIdentity>
 
     @Query("DELETE FROM readRecordSession WHERE id IN (:ids)")
     suspend fun deleteSessionsByIds(ids: List<Long>)
 
-    @Query("DELETE FROM readRecordSession WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = :bookAuthor")
-    suspend fun deleteSessionsByBook(deviceId: String, bookName: String, bookAuthor: String)
+    @Query("DELETE FROM readRecordSession WHERE deviceId = :deviceId AND bookUrl = :bookUrl")
+    suspend fun deleteSessionsByBook(deviceId: String, bookUrl: String)
 
-    @Query("DELETE FROM readRecordSession WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = :bookAuthor AND date(startTime / 1000, 'unixepoch', 'localtime') = :date")
-    suspend fun deleteSessionsByBookAndDate(deviceId: String, bookName: String, bookAuthor: String, date: String)
+    @Query("DELETE FROM readRecordSession WHERE deviceId = :deviceId AND bookUrl = :bookUrl AND date(startTime / 1000, 'unixepoch', 'localtime') = :date")
+    suspend fun deleteSessionsByBookAndDate(deviceId: String, bookUrl: String, date: String)
 
     // ==================== SQL 聚合查询（方案三：下推到数据库层） ====================
 
@@ -242,7 +244,7 @@ interface ReadRecordDao {
      * 指定日期的阅读书籍数（去重）。
      */
     @Query(
-        "SELECT COUNT(*) FROM (SELECT DISTINCT deviceId, bookName, bookAuthor " +
+        "SELECT COUNT(*) FROM (SELECT DISTINCT deviceId, bookUrl " +
             "FROM readRecordDetail WHERE date = :date)"
     )
     fun getBookCountByDate(date: String): Flow<Int>
@@ -281,13 +283,13 @@ interface ReadRecordDao {
      * Room 自动观察 readRecord 和 readRecordDetail 两张表的变化。
      */
     @Query(
-        "SELECT r.deviceId, r.bookName, r.bookAuthor, " +
+        "SELECT r.deviceId, r.bookUrl, r.bookName, r.bookAuthor, " +
             "MAX(r.readTime, COALESCE(d.totalReadTime, 0)) as readTime, " +
             "r.lastRead, r.durChapterTitle, r.durChapterIndex " +
             "FROM readRecord r " +
-            "LEFT JOIN (SELECT deviceId, bookName, bookAuthor, SUM(readTime) AS totalReadTime " +
-            "FROM readRecordDetail GROUP BY deviceId, bookName, bookAuthor) d " +
-            "ON r.deviceId = d.deviceId AND r.bookName = d.bookName AND r.bookAuthor = d.bookAuthor " +
+            "LEFT JOIN (SELECT deviceId, bookUrl, SUM(readTime) AS totalReadTime " +
+            "FROM readRecordDetail GROUP BY deviceId, bookUrl) d " +
+            "ON r.deviceId = d.deviceId AND r.bookUrl = d.bookUrl " +
             "WHERE (:query = '' OR r.bookName LIKE '%' || :query || '%' OR r.bookAuthor LIKE '%' || :query || '%') " +
             "ORDER BY r.lastRead DESC"
     )
@@ -298,15 +300,15 @@ interface ReadRecordDao {
      * 从 readRecordDetail 按书聚合，JOIN readRecord 获取章节信息。
      */
     @Query(
-        "SELECT d.deviceId, d.bookName, d.bookAuthor, " +
+        "SELECT d.deviceId, d.bookUrl, d.bookName, d.bookAuthor, " +
             "SUM(d.readTime) as readTime, MAX(d.lastReadTime) as lastRead, " +
             "COALESCE(MAX(r.durChapterTitle), '') as durChapterTitle, " +
             "COALESCE(MAX(r.durChapterIndex), 0) as durChapterIndex " +
             "FROM readRecordDetail d " +
-            "LEFT JOIN readRecord r ON d.deviceId = r.deviceId AND d.bookName = r.bookName AND d.bookAuthor = r.bookAuthor " +
+            "LEFT JOIN readRecord r ON d.deviceId = r.deviceId AND d.bookUrl = r.bookUrl " +
             "WHERE d.date = :date " +
             "AND (:query = '' OR d.bookName LIKE '%' || :query || '%' OR d.bookAuthor LIKE '%' || :query || '%') " +
-            "GROUP BY d.deviceId, d.bookName, d.bookAuthor " +
+            "GROUP BY d.deviceId, d.bookUrl " +
             "ORDER BY MAX(d.lastReadTime) DESC"
     )
     fun getRecordsByDate(query: String, date: String): Flow<List<ReadRecord>>
@@ -317,11 +319,11 @@ interface ReadRecordDao {
      */
     @Query(
         "SELECT COALESCE(MAX(" +
-            "COALESCE((SELECT readTime FROM readRecord WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = :bookAuthor), 0), " +
-            "COALESCE((SELECT SUM(readTime) FROM readRecordDetail WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = :bookAuthor), 0)" +
+            "COALESCE((SELECT readTime FROM readRecord WHERE deviceId = :deviceId AND bookUrl = :bookUrl), 0), " +
+            "COALESCE((SELECT SUM(readTime) FROM readRecordDetail WHERE deviceId = :deviceId AND bookUrl = :bookUrl), 0)" +
             "), 0)"
     )
-    fun getBookReadTimeCalculated(deviceId: String, bookName: String, bookAuthor: String): Flow<Long>
+    fun getBookReadTimeCalculated(deviceId: String, bookUrl: String): Flow<Long>
 
     @Query("SELECT * FROM readRecord WHERE bookAuthor = ''")
     suspend fun getRecordsWithEmptyAuthor(): List<ReadRecord>
@@ -335,10 +337,7 @@ interface ReadRecordDao {
     @Query("DELETE FROM readRecordSession WHERE trim(bookName) = ''")
     suspend fun deleteSessionsWithBlankBookName()
 
-    @Query("UPDATE readRecord SET bookAuthor = :author WHERE deviceId = :deviceId AND bookName = :bookName AND bookAuthor = ''")
-    suspend fun updateAuthorByBookName(deviceId: String, bookName: String, author: String)
-
-    @Query("SELECT bookName, bookAuthor, SUM(readTime) as totalReadTime FROM readRecordDetail GROUP BY bookName, bookAuthor")
+    @Query("SELECT bookUrl, bookName, bookAuthor, SUM(readTime) as totalReadTime FROM readRecordDetail GROUP BY bookUrl")
     suspend fun getBookReadTimes(): List<BookReadTime>
 
     @Delete
@@ -346,6 +345,7 @@ interface ReadRecordDao {
 }
 
 data class BookReadTime(
+    val bookUrl: String,
     val bookName: String,
     val bookAuthor: String,
     val totalReadTime: Long
@@ -361,10 +361,9 @@ data class DailyReadStat(
 )
 
 /**
- * 会话表中按 (设备, 书名, 作者) 去重后的书籍标识（DISTINCT 查询 POJO）。
+ * 会话表中按 (设备, 书籍) 去重后的标识（DISTINCT 查询 POJO）。
  */
 data class SessionIdentity(
     val deviceId: String,
-    val bookName: String,
-    val bookAuthor: String
+    val bookUrl: String
 )

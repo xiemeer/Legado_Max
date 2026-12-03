@@ -397,6 +397,8 @@
     <string name="txt_replace_preview">Preview matches</string>
     <string name="txt_replace_total">%1$d matches</string>
     <string name="txt_replace_no_match">No match found</string>
+    <string name="txt_replace_try_suggestion">Use suggested text</string>
+    <string name="txt_replace_source_tip">Search runs on the raw TXT file, with no purification rules applied. If such rules are on for this book, text copied from the reader may not exist in the file. Turn them off before copying, or type the original text.</string>
     <string name="txt_replace_truncated">%1$d matches in total, showing first %2$d</string>
     <string name="txt_replace_save">Save and apply</string>
     <string name="txt_replace_saved">Saved, %1$d replaced</string>
@@ -1576,6 +1578,7 @@
     <string name="load_word_count">Load word count</string>
     <string name="collapse_volume_name">Collapse volume names</string>
     <string name="show_full_chapter_name">Show full chapter name</string>
+    <string name="show_chapter_index">Show chapter numbers</string>
     <string name="replace_exclude_scope">Exclude range, optional title or source URL</string>
     <string name="format_js_rule">Format Rule (formatJs)</string>
     <string name="adjust_pos">Adjustment position</string>
@@ -1593,6 +1596,9 @@
     <string name="result_analyzed">Analyzed</string>
     <string name="bookshelf_px_4">Comprehensive</string>
     <string name="bookshelf_px_5">Sort by author</string>
+    <string name="bookshelf_px_6">By recent list (reversed)</string>
+    <string name="bookshelf_px_7">By update time (reversed)</string>
+    <string name="bookshelf_px_8">By book title (reversed)</string>
     <string name="effective_replaces">Effective replacement</string>
     <string name="export_book">Export Book</string>
     <string name="export_book_notification_content">Exporting (%1$s), with %2$d to be exported.</string>
@@ -2038,14 +2044,14 @@
     <string name="rr_confirm_delete">Confirm Delete</string>
     <string name="rr_confirm_delete_msg">Are you sure you want to delete this reading record?</string>
     <string name="rr_dont_show_again">Don\'t show again</string>
-    <string name="rr_merge_same_name">Merge Same Name Books</string>
+    <string name="rr_merge_same_name">Merge Records of Same Book</string>
     <string name="rr_no_merge_candidates">No merge candidates found</string>
     <string name="rr_select_merge_target">Select records to merge into \"%s\":</string>
     <string name="rr_merge">Merge</string>
-    <string name="rr_merge_all_same_name">Merge All Same Name Books</string>
-    <string name="rr_merge_all_confirm">All records of same-name books will be merged into one: the newer reading progress is kept and read time is accumulated. This cannot be undone.</string>
-    <string name="rr_merge_all_none">No same-name books to merge</string>
-    <string name="rr_merge_all_done">Merged %d same-name books</string>
+    <string name="rr_merge_all_same_name">Merge Records of the Same Book</string>
+    <string name="rr_merge_all_confirm">Records of the same book across devices will be merged into one: the newer reading progress is kept and read time is accumulated. Same-name books from different sources are not merged. This cannot be undone.</string>
+    <string name="rr_merge_all_none">No duplicate records to merge</string>
+    <string name="rr_merge_all_done">Merged records of %d books</string>
     <string name="rr_selected_items">Selected %d items</string>
     <string name="rr_cancel_selection">Cancel Selection</string>
     <string name="rr_delete_selected">Delete Selected</string>
@@ -2793,4 +2799,26 @@ Night: %5$s / %6$s / %7$s / %8$s</string>
     <string name="batch_save_cover_confirm">Download the online covers of the selected books to this device, so they display offline and are included in backups. Books with a custom cover are skipped.</string>
     <string name="batch_save_cover_process">Saving covers %1$d/%2$d: %3$s</string>
     <string name="batch_save_cover_result">Covers saved: %1$d done, %2$d skipped, %3$d failed</string>
+
+    <string name="txt_solidify">Solidify purified text into original file</string>
+    <string name="txt_solidify_loading">Counting chapters…</string>
+    <string name="txt_solidify_load_failed">Cannot open this book: %1$s</string>
+    <string name="txt_solidify_info">%1$d chapters / %2$d volumes, %3$d manually edited, about %4$s</string>
+    <string name="txt_solidify_rules">%1$d active purification rules</string>
+    <string name="txt_solidify_replace_follow">Purification follows the reader switch.</string>
+    <string name="txt_solidify_replace_off">Purification is off for this book.</string>
+    <string name="txt_solidify_tip_backup">The original file will be overwritten; a backup is created first.</string>
+    <string name="txt_solidify_tip_edited">%1$d manually edited chapters keep their edited text.</string>
+    <string name="txt_solidify_tip_titles">Chapter titles are written as stored; title replacement rules are not applied.</string>
+    <string name="txt_solidify_tip_rules">%1$d purification rules will be baked into the file.</string>
+    <string name="txt_solidify_tip_resegment">Re-segmentation will be applied to this file.</string>
+    <string name="txt_solidify_warning">Writes back to the original file. This cannot be undone inside the app; a backup is created first.</string>
+    <string name="txt_solidify_convert">Solidify simplified/traditional conversion</string>
+    <string name="txt_solidify_resegment">Solidify re-segmentation</string>
+    <string name="txt_solidify_irreversible_tip">Conversion and re-segmentation are irreversible and start off. Purification follows the reader switch; edited chapters keep their cached text.</string>
+    <string name="txt_solidify_commit">Confirm and write back</string>
+    <string name="txt_solidify_done">Solidified %1$d chapters, restored %2$d bookmarks</string>
+    <string name="txt_solidify_failed">Solidify failed: %1$s</string>
+    <string name="txt_solidify_backup">Backup: %1$s</string>
+    <string name="txt_solidify_unknown_error">Unknown error</string>
 </resources>

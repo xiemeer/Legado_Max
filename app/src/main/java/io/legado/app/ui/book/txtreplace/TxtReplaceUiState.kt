@@ -23,6 +23,9 @@ data class TxtReplaceUiState(
     val previewing: Boolean = false,
     val preview: TxtReplaceEngine.Preview? = null,
     val previewError: String? = null,
+    /** 零命中时告诉用户「为什么看着一样却搜不到」，并给出可一键重试的查找串 */
+    val hint: String? = null,
+    val suggestion: String? = null,
     val saving: Boolean = false,
     val savedCount: Int? = null,
 ) {

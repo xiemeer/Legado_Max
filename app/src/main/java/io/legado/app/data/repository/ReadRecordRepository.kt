@@ -45,8 +45,7 @@ class ReadRecordRepository(
 
     private data class RecordIdentity(
         val deviceId: String,
-        val bookName: String,
-        val bookAuthor: String,
+        val bookUrl: String,
     )
 
     private fun getCurrentDeviceId(): String = currentDeviceIdProvider()
@@ -163,16 +162,16 @@ class ReadRecordRepository(
      */
     fun getRecordsByDate(query: String, date: String): Flow<List<ReadRecord>> = dao.getRecordsByDate(query, date)
 
-    fun getBookSessions(bookName: String, bookAuthor: String): Flow<List<ReadRecordSession>> = dao.getSessionsByBookFlow(getCurrentDeviceId(), bookName, bookAuthor)
+    fun getBookSessions(bookUrl: String): Flow<List<ReadRecordSession>> = dao.getSessionsByBookFlow(getCurrentDeviceId(), bookUrl)
 
     /**
      * 按日期聚合统计单本书的会话：每天的会话数和总时长。
      * SQL GROUP BY 替代全量加载 Session 列表 + 内存 groupBy。
      */
-    fun getBookTimelineDays(bookName: String, bookAuthor: String): Flow<List<ReadRecordTimelineDay>> {
+    fun getBookTimelineDays(bookUrl: String): Flow<List<ReadRecordTimelineDay>> {
         // 先按天分组再合并，避免跨天 session 被归并到前一天导致日统计偏差（与时间线视图 buildTimelineMap 口径一致）。
         // 单本书全量加载合并：碎片合并在 SQL 层做不了，且单书数据量可控
-        return getBookSessions(bookName, bookAuthor).map { sessions ->
+        return getBookSessions(bookUrl).map { sessions ->
             sessions
                 .groupBy { dateFormat.format(Date(it.startTime)) }
                 .mapValues { (_, daySessions) ->
@@ -236,13 +235,10 @@ class ReadRecordRepository(
      * 获取单本书的阅读时间（SQL 聚合，单次查询）。
      * 替代旧版 combine(getReadTimeFlow, getAllRecordDetails) 的全量加载方式。
      */
-    fun getBookReadTime(bookName: String, bookAuthor: String): Flow<Long> = dao.getBookReadTimeCalculated(getCurrentDeviceId(), bookName, bookAuthor)
+    fun getBookReadTime(bookUrl: String): Flow<Long> = dao.getBookReadTimeCalculated(getCurrentDeviceId(), bookUrl)
 
-    suspend fun getMergeCandidates(targetRecord: ReadRecord): List<ReadRecord> = dao.getReadRecordsByNameExcludingTarget(
-        targetRecord.bookName,
-        targetRecord.deviceId,
-        targetRecord.bookAuthor,
-    )
+    suspend fun getMergeCandidates(targetRecord: ReadRecord): List<ReadRecord> =
+        dao.getReadRecordsExcludingDevice(targetRecord.bookUrl, targetRecord.deviceId)
 
     suspend fun saveReadSession(newSession: ReadRecordSession) {
         val session = normalizeSession(newSession)
@@ -300,7 +296,7 @@ class ReadRecordRepository(
 
     private suspend fun updateReadRecord(session: ReadRecordSession, durationDelta: Long) {
         if (durationDelta <= 0) return
-        val existingRecord = dao.getReadRecord(session.deviceId, session.bookName, session.bookAuthor)
+        val existingRecord = dao.getReadRecord(session.deviceId, session.bookUrl)
         if (existingRecord != null) {
             dao.update(
                 existingRecord.copy(
@@ -312,6 +308,7 @@ class ReadRecordRepository(
             dao.insert(
                 ReadRecord(
                     deviceId = session.deviceId,
+                    bookUrl = session.bookUrl,
                     bookName = session.bookName,
                     bookAuthor = session.bookAuthor,
                     readTime = durationDelta,
@@ -330,8 +327,7 @@ class ReadRecordRepository(
         if (durationDelta <= 0 && wordsDelta <= 0) return
         val existingDetail = dao.getDetail(
             session.deviceId,
-            session.bookName,
-            session.bookAuthor,
+            session.bookUrl,
             dateString,
         )
         if (existingDetail != null) {
@@ -344,6 +340,7 @@ class ReadRecordRepository(
             dao.insertDetail(
                 ReadRecordDetail(
                     deviceId = session.deviceId,
+                    bookUrl = session.bookUrl,
                     bookName = session.bookName,
                     bookAuthor = session.bookAuthor,
                     date = dateString,
@@ -360,11 +357,15 @@ class ReadRecordRepository(
         dao.deleteDetail(detail)
         dao.deleteSessionsByBookAndDate(
             detail.deviceId,
-            detail.bookName,
-            detail.bookAuthor,
+            detail.bookUrl,
             detail.date,
         )
-        updateReadRecordTotal(detail.deviceId, detail.bookName, detail.bookAuthor)
+        updateReadRecordTotal(
+            detail.deviceId,
+            detail.bookUrl,
+            detail.bookName,
+            detail.bookAuthor,
+        )
     }
 
     suspend fun deleteSession(session: ReadRecordSession) {
@@ -374,16 +375,14 @@ class ReadRecordRepository(
         val remainingSessions =
             dao.getSessionsByBookAndDate(
                 session.deviceId,
-                session.bookName,
-                session.bookAuthor,
+                session.bookUrl,
                 dateString,
             )
 
         if (remainingSessions.isEmpty()) {
             val detail = dao.getDetail(
                 session.deviceId,
-                session.bookName,
-                session.bookAuthor,
+                session.bookUrl,
                 dateString,
             )
             detail?.let { dao.deleteDetail(it) }
@@ -395,8 +394,7 @@ class ReadRecordRepository(
 
             val existingDetail = dao.getDetail(
                 session.deviceId,
-                session.bookName,
-                session.bookAuthor,
+                session.bookUrl,
                 dateString,
             )
             existingDetail?.copy(
@@ -407,21 +405,27 @@ class ReadRecordRepository(
             )?.let { dao.insertDetail(it) }
         }
 
-        updateReadRecordTotal(session.deviceId, session.bookName, session.bookAuthor)
+        updateReadRecordTotal(
+            session.deviceId,
+            session.bookUrl,
+            session.bookName,
+            session.bookAuthor,
+        )
     }
 
     private suspend fun updateReadRecordTotal(
         deviceId: String,
+        bookUrl: String,
         bookName: String,
         bookAuthor: String,
         minimumReadTime: Long = 0L,
         minimumLastRead: Long = 0L,
     ) {
-        val allRemainingSessions = dao.getSessionsByBook(deviceId, bookName, bookAuthor)
-        val allRemainingDetails = dao.getDetailsByBook(deviceId, bookName, bookAuthor)
+        val allRemainingSessions = dao.getSessionsByBook(deviceId, bookUrl)
+        val allRemainingDetails = dao.getDetailsByBook(deviceId, bookUrl)
 
         if (allRemainingSessions.isEmpty() && allRemainingDetails.isEmpty()) {
-            dao.getReadRecord(deviceId, bookName, bookAuthor)?.let { existing ->
+            dao.getReadRecord(deviceId, bookUrl)?.let { existing ->
                 if (minimumReadTime > 0L || minimumLastRead > 0L) {
                     dao.update(
                         existing.copy(
@@ -441,7 +445,7 @@ class ReadRecordRepository(
             val detailLastRead = allRemainingDetails.maxOfOrNull { it.lastReadTime } ?: 0L
             val lastRead = max(max(sessionLastRead, detailLastRead), minimumLastRead)
 
-            val existingRecord = dao.getReadRecord(deviceId, bookName, bookAuthor)
+            val existingRecord = dao.getReadRecord(deviceId, bookUrl)
             if (existingRecord != null) {
                 dao.update(
                     existingRecord.copy(
@@ -453,6 +457,7 @@ class ReadRecordRepository(
                 dao.insert(
                     ReadRecord(
                         deviceId = deviceId,
+                        bookUrl = bookUrl,
                         bookName = bookName,
                         bookAuthor = bookAuthor,
                         readTime = totalTime,
@@ -465,25 +470,31 @@ class ReadRecordRepository(
 
     suspend fun deleteReadRecord(record: ReadRecord) {
         dao.deleteReadRecord(record)
-        dao.deleteDetailsByBook(record.deviceId, record.bookName, record.bookAuthor)
-        dao.deleteSessionsByBook(record.deviceId, record.bookName, record.bookAuthor)
+        dao.deleteDetailsByBook(record.deviceId, record.bookUrl)
+        dao.deleteSessionsByBook(record.deviceId, record.bookUrl)
     }
 
     suspend fun deleteReadRecordByDate(record: ReadRecord, date: String) {
-        dao.getDetail(record.deviceId, record.bookName, record.bookAuthor, date)?.let {
+        dao.getDetail(record.deviceId, record.bookUrl, date)?.let {
             dao.deleteDetail(it)
         }
-        dao.deleteSessionsByBookAndDate(record.deviceId, record.bookName, record.bookAuthor, date)
-        updateReadRecordTotal(record.deviceId, record.bookName, record.bookAuthor)
+        dao.deleteSessionsByBookAndDate(record.deviceId, record.bookUrl, date)
+        updateReadRecordTotal(
+            record.deviceId,
+            record.bookUrl,
+            record.bookName,
+            record.bookAuthor,
+        )
     }
 
     /**
-     * 合并全部同名书籍的阅读记录：每个书名组以 lastRead 最新（其次 readTime 最大）的记录为目标，
-     * 其余记录合并进去。整体运行在 IO 线程，返回合并的书籍组数。
+     * 合并同一本书（bookUrl）在多台设备上的记录：以 lastRead 最新（其次 readTime 最大）的记录为目标，
+     * 其余设备记录合并进去。不同来源的同名书 bookUrl 不同，不会被合并。
+     * 整体运行在 IO 线程，返回合并的书籍数。
      */
-    suspend fun mergeAllSameNameRecords(): Int = withContext(Dispatchers.IO) {
+    suspend fun mergeSameBookRecords(): Int = withContext(Dispatchers.IO) {
         val groups = dao.getAllReadRecordsList()
-            .groupBy { it.bookName }
+            .groupBy { it.bookUrl }
             .filterValues { it.size > 1 }
         var mergedCount = 0
         groups.values.forEach { records ->
@@ -507,18 +518,17 @@ class ReadRecordRepository(
 
     private suspend fun mergeSingleReadRecordInto(targetRecord: ReadRecord, sourceRecord: ReadRecord) {
         if (targetRecord == sourceRecord) return
-        if (targetRecord.bookName != sourceRecord.bookName) return
+        // 只合并同一本书不同设备的记录；同名但来源不同的书保持独立
+        if (targetRecord.bookUrl != sourceRecord.bookUrl) return
 
         val source = dao.getReadRecord(
             sourceRecord.deviceId,
-            sourceRecord.bookName,
-            sourceRecord.bookAuthor,
+            sourceRecord.bookUrl,
         ) ?: return
 
         val target = dao.getReadRecord(
             targetRecord.deviceId,
-            targetRecord.bookName,
-            targetRecord.bookAuthor,
+            targetRecord.bookUrl,
         ) ?: targetRecord.copy(readTime = 0L, lastRead = 0L)
 
         val useSourceProgress = source.lastRead >= target.lastRead
@@ -537,14 +547,12 @@ class ReadRecordRepository(
 
         val sourceDetails = dao.getDetailsByBook(
             sourceRecord.deviceId,
-            sourceRecord.bookName,
-            sourceRecord.bookAuthor,
+            sourceRecord.bookUrl,
         )
         sourceDetails.forEach { detail ->
             val existingTargetDetail = dao.getDetail(
                 targetRecord.deviceId,
-                targetRecord.bookName,
-                targetRecord.bookAuthor,
+                targetRecord.bookUrl,
                 detail.date,
             )
             if (existingTargetDetail == null) {
@@ -565,12 +573,11 @@ class ReadRecordRepository(
                 )
             }
         }
-        dao.deleteDetailsByBook(sourceRecord.deviceId, sourceRecord.bookName, sourceRecord.bookAuthor)
+        dao.deleteDetailsByBook(sourceRecord.deviceId, sourceRecord.bookUrl)
 
         val sourceSessions = dao.getSessionsByBook(
             sourceRecord.deviceId,
-            sourceRecord.bookName,
-            sourceRecord.bookAuthor,
+            sourceRecord.bookUrl,
         )
         sourceSessions.forEach { session ->
             dao.updateSession(
@@ -584,6 +591,7 @@ class ReadRecordRepository(
         dao.deleteReadRecord(source)
         updateReadRecordTotal(
             targetRecord.deviceId,
+            targetRecord.bookUrl,
             targetRecord.bookName,
             targetRecord.bookAuthor,
             minimumReadTime = mergedReadTime,
@@ -596,12 +604,7 @@ class ReadRecordRepository(
         recordsWithEmptyAuthor.forEach { record ->
             val author = getAuthorByBookName(record.bookName)
             if (!author.isNullOrBlank()) {
-                val existingRecord = dao.getReadRecord(record.deviceId, record.bookName, author)
-                if (existingRecord != null) {
-                    mergeSingleReadRecordInto(existingRecord, record)
-                } else {
-                    migrateRecordAuthor(record, author)
-                }
+                migrateRecordAuthor(record, author)
             }
         }
     }
@@ -622,7 +625,7 @@ class ReadRecordRepository(
     suspend fun compactSessions() = withContext(Dispatchers.IO) {
         dao.getDistinctSessionIdentities().forEach { identity ->
             runCatching {
-                val sessions = dao.getSessionsByBook(identity.deviceId, identity.bookName, identity.bookAuthor)
+                val sessions = dao.getSessionsByBook(identity.deviceId, identity.bookUrl)
                 if (sessions.size <= 1) return@runCatching
                 val merged = sessions
                     .groupBy { dateFormat.format(Date(it.startTime)) }
@@ -640,7 +643,7 @@ class ReadRecordRepository(
                         .forEach { dao.deleteSessionsByIds(it) }
                 }
             }.onFailure {
-                AppLog.put("压缩阅读会话碎片失败：${identity.bookName}", it, true)
+                AppLog.put("压缩阅读会话碎片失败：${identity.bookUrl}", it, true)
             }
         }
     }
@@ -653,12 +656,12 @@ class ReadRecordRepository(
 
     suspend fun rebuildAggregateRecordsFromHistory() {
         val allRecords = dao.all.associateBy {
-            RecordIdentity(it.deviceId, it.bookName, it.bookAuthor)
+            RecordIdentity(it.deviceId, it.bookUrl)
         }
         val detailsByIdentity = dao.getAllDetailsList()
-            .groupBy { RecordIdentity(it.deviceId, it.bookName, it.bookAuthor) }
+            .groupBy { RecordIdentity(it.deviceId, it.bookUrl) }
         val sessionsByIdentity = dao.getAllSessionsList()
-            .groupBy { RecordIdentity(it.deviceId, it.bookName, it.bookAuthor) }
+            .groupBy { RecordIdentity(it.deviceId, it.bookUrl) }
 
         val allIdentities = mutableSetOf<RecordIdentity>()
         allIdentities.addAll(detailsByIdentity.keys)
@@ -669,6 +672,14 @@ class ReadRecordRepository(
             val bookSessions = sessionsByIdentity[identity].orEmpty()
             val bookDetails = detailsByIdentity[identity].orEmpty()
             val existingRecord = allRecords[identity]
+            val displayName = existingRecord?.bookName
+                ?: bookDetails.firstOrNull()?.bookName
+                ?: bookSessions.firstOrNull()?.bookName
+                ?: ""
+            val displayAuthor = existingRecord?.bookAuthor
+                ?: bookDetails.firstOrNull()?.bookAuthor
+                ?: bookSessions.firstOrNull()?.bookAuthor
+                ?: ""
 
             val sessionTotalTime = bookSessions.sumOf { it.endTime - it.startTime }
             val detailTotalTime = bookDetails.sumOf { it.readTime }
@@ -688,8 +699,9 @@ class ReadRecordRepository(
                 toUpsert.add(
                     ReadRecord(
                         deviceId = identity.deviceId,
-                        bookName = identity.bookName,
-                        bookAuthor = identity.bookAuthor,
+                        bookUrl = identity.bookUrl,
+                        bookName = displayName,
+                        bookAuthor = displayAuthor,
                         readTime = totalTime,
                         lastRead = lastRead,
                     ),
@@ -704,7 +716,7 @@ class ReadRecordRepository(
 
     suspend fun normalizeDuplicateDeviceRecords() {
         val currentDeviceId = getCurrentDeviceId()
-        val groupedRecords = dao.all.groupBy { it.bookName to it.bookAuthor }
+        val groupedRecords = dao.all.groupBy { it.bookUrl }
         groupedRecords.values.forEach { records ->
             if (records.size <= 1) return@forEach
             val targetRecord = records.firstOrNull { it.deviceId == currentDeviceId }
@@ -717,26 +729,23 @@ class ReadRecordRepository(
                 importSingleDetailRecords(
                     dao.getDetailsByBook(
                         targetRecord.deviceId,
-                        targetRecord.bookName,
-                        targetRecord.bookAuthor,
+                        targetRecord.bookUrl,
                     ).map { it.copy(deviceId = currentDeviceId) },
                 )
                 importSingleSessionRecords(
                     dao.getSessionsByBook(
                         targetRecord.deviceId,
-                        targetRecord.bookName,
-                        targetRecord.bookAuthor,
+                        targetRecord.bookUrl,
                     ).map { it.copy(id = 0, deviceId = currentDeviceId) },
                 )
-                dao.deleteDetailsByBook(targetRecord.deviceId, targetRecord.bookName, targetRecord.bookAuthor)
-                dao.deleteSessionsByBook(targetRecord.deviceId, targetRecord.bookName, targetRecord.bookAuthor)
+                dao.deleteDetailsByBook(targetRecord.deviceId, targetRecord.bookUrl)
+                dao.deleteSessionsByBook(targetRecord.deviceId, targetRecord.bookUrl)
                 dao.deleteReadRecord(targetRecord)
             }
 
             val normalizedTarget = dao.getReadRecord(
                 currentDeviceId,
-                targetRecord.bookName,
-                targetRecord.bookAuthor,
+                targetRecord.bookUrl,
             ) ?: return@forEach
 
             records.filter { it.deviceId != currentDeviceId }.forEach { sourceRecord ->
@@ -746,40 +755,13 @@ class ReadRecordRepository(
     }
 
     private suspend fun migrateRecordAuthor(record: ReadRecord, author: String) {
-        val source = dao.getReadRecord(record.deviceId, record.bookName, record.bookAuthor) ?: return
+        val source = dao.getReadRecord(record.deviceId, record.bookUrl) ?: return
 
-        dao.insert(
-            source.copy(
-                bookAuthor = author,
-            ),
-        )
-        dao.deleteReadRecord(source)
-
-        val sourceDetails = dao.getDetailsByBook(record.deviceId, record.bookName, record.bookAuthor)
-        sourceDetails.forEach { detail ->
-            val existingTargetDetail = dao.getDetail(
-                record.deviceId,
-                record.bookName,
-                author,
-                detail.date,
-            )
-            if (existingTargetDetail == null) {
-                dao.insertDetail(detail.copy(bookAuthor = author))
-            } else {
-                dao.insertDetail(
-                    existingTargetDetail.copy(
-                        readTime = existingTargetDetail.readTime + detail.readTime,
-                        readWords = existingTargetDetail.readWords + detail.readWords,
-                        firstReadTime = min(existingTargetDetail.firstReadTime, detail.firstReadTime),
-                        lastReadTime = max(existingTargetDetail.lastReadTime, detail.lastReadTime),
-                    ),
-                )
-            }
+        dao.insert(source.copy(bookAuthor = author))
+        dao.getDetailsByBook(record.deviceId, record.bookUrl).forEach { detail ->
+            dao.insertDetail(detail.copy(bookAuthor = author))
         }
-        dao.deleteDetailsByBook(record.deviceId, record.bookName, record.bookAuthor)
-
-        val sourceSessions = dao.getSessionsByBook(record.deviceId, record.bookName, record.bookAuthor)
-        sourceSessions.forEach { session ->
+        dao.getSessionsByBook(record.deviceId, record.bookUrl).forEach { session ->
             dao.updateSession(session.copy(bookAuthor = author))
         }
     }
@@ -836,8 +818,7 @@ class ReadRecordRepository(
         if (!isValidRecord(normalized)) return
         val existing = dao.getReadRecord(
             normalized.deviceId,
-            normalized.bookName,
-            normalized.bookAuthor,
+            normalized.bookUrl,
         )
         if (existing == null || existing.readTime < normalized.readTime) {
             dao.insert(normalized)
@@ -849,8 +830,7 @@ class ReadRecordRepository(
         if (!isValidDetail(normalized)) return
         val existing = dao.getDetail(
             normalized.deviceId,
-            normalized.bookName,
-            normalized.bookAuthor,
+            normalized.bookUrl,
             normalized.date,
         )
         if (existing == null || existing.readTime < normalized.readTime) {
@@ -863,8 +843,7 @@ class ReadRecordRepository(
         if (!isValidSession(normalized)) return
         val existing = dao.getSessionExact(
             normalized.deviceId,
-            normalized.bookName,
-            normalized.bookAuthor,
+            normalized.bookUrl,
             normalized.startTime,
             normalized.endTime,
             normalized.words,
@@ -881,24 +860,24 @@ class ReadRecordRepository(
      */
     private suspend fun rebuildImportedBookTotalsFast() {
         val currentDeviceId = getCurrentDeviceId()
-        val allRecords = dao.all.associateBy { it.bookName to it.bookAuthor }
+        val allRecords = dao.all.associateBy { it.bookUrl }
         val detailsByBook = dao.getAllDetailsList()
             .filter { it.deviceId == currentDeviceId }
-            .groupBy { it.bookName to it.bookAuthor }
+            .groupBy { it.bookUrl }
         val sessionsByBook = dao.getAllSessionsList()
             .filter { it.deviceId == currentDeviceId }
-            .groupBy { it.bookName to it.bookAuthor }
+            .groupBy { it.bookUrl }
 
-        val allBookKeys = mutableSetOf<Pair<String, String>>()
+        val allBookKeys = mutableSetOf<String>()
         allBookKeys.addAll(allRecords.keys)
         allBookKeys.addAll(detailsByBook.keys)
         allBookKeys.addAll(sessionsByBook.keys)
 
         val toUpsert = mutableListOf<ReadRecord>()
-        for ((bookName, bookAuthor) in allBookKeys) {
-            val bookSessions = sessionsByBook[bookName to bookAuthor].orEmpty()
-            val bookDetails = detailsByBook[bookName to bookAuthor].orEmpty()
-            val existingRecord = allRecords[bookName to bookAuthor]
+        for (bookUrl in allBookKeys) {
+            val bookSessions = sessionsByBook[bookUrl].orEmpty()
+            val bookDetails = detailsByBook[bookUrl].orEmpty()
+            val existingRecord = allRecords[bookUrl]
 
             val sessionTotalTime = bookSessions.sumOf { it.endTime - it.startTime }
             val detailTotalTime = bookDetails.sumOf { it.readTime }
@@ -918,8 +897,13 @@ class ReadRecordRepository(
                 toUpsert.add(
                     ReadRecord(
                         deviceId = currentDeviceId,
-                        bookName = bookName,
-                        bookAuthor = bookAuthor,
+                        bookUrl = bookUrl,
+                        bookName = bookDetails.firstOrNull()?.bookName
+                            ?: bookSessions.firstOrNull()?.bookName
+                            ?: "",
+                        bookAuthor = bookDetails.firstOrNull()?.bookAuthor
+                            ?: bookSessions.firstOrNull()?.bookAuthor
+                            ?: "",
                         readTime = totalTime,
                         lastRead = lastRead,
                     ),

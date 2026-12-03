@@ -75,6 +75,16 @@ class TxtReplaceRepository {
         TxtReplaceEngine.preview(doc.text, find, replacement, options, limit)
     }
 
+    /** 零命中时分析输入与原文的差异（复用 [loadDocument] 缓存，不重复解码） */
+    suspend fun diagnose(
+        bookUrl: String,
+        find: String,
+        options: TxtReplaceEngine.Options,
+    ): TxtReplaceEngine.Diagnostic = withContext(Dispatchers.IO) {
+        val doc = loadDocument(requireBook(bookUrl))
+        TxtReplaceEngine.diagnose(doc.text, find, options)
+    }
+
     /**
      * 应用替换并写回原文件。
      *

@@ -10,6 +10,9 @@ data class ReadRecordSession(
     val id: Long = 0,
 
     val deviceId: String = "",
+    /** 书籍身份；同名同作者的不同来源书各记各的会话 */
+    @ColumnInfo(defaultValue = "")
+    val bookUrl: String = "",
     val bookName: String = "",
     @ColumnInfo(defaultValue = "")
     val bookAuthor: String = "",

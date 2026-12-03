@@ -805,6 +805,13 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             appCtx.putPrefBoolean(PreferKey.tocShowFullChapterName, value)
         }
 
+    /** 目录序号仅界面显示，默认关闭 */
+    var tocShowChapterIndex: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.tocShowChapterIndex, false)
+        set(value) {
+            appCtx.putPrefBoolean(PreferKey.tocShowChapterIndex, value)
+        }
+
     var enableReadRecord: Boolean
         get() = appCtx.getPrefBoolean(PreferKey.enableReadRecord, true)
         set(value) {

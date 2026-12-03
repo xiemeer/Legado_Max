@@ -134,6 +134,50 @@ class TxtReplaceEngineTest {
     }
 
     @Test
+    fun `middle dot with fullwidth colon matches in both modes`() {
+        // 这两个字符都不是正则元字符，引擎层面不可能漏掉；搜不到只可能是输入与原文码点不同
+        val body = "仙工开物·：火山中，先贤大能遗留的机关仙宫"
+        val literal = TxtReplaceEngine.Options(regex = false)
+        val regex = TxtReplaceEngine.Options(regex = true)
+        assertEquals(1, TxtReplaceEngine.preview(body, "·：", "", literal).total)
+        assertEquals(1, TxtReplaceEngine.preview(body, "·：", "", regex).total)
+        assertEquals(body.replace("·：", "——"), TxtReplaceEngine.replaceAll(body, "·：", "——", regex))
+    }
+
+    @Test
+    fun `diagnose detects paragraph indent copied from reader`() {
+        val body = "正文里有 仙工开物·：火山 这样的句子"
+        val diagnostic = TxtReplaceEngine.diagnose(body, "　　·：", TxtReplaceEngine.Options(regex = false))
+        assertEquals(TxtReplaceEngine.DiagnosticKind.INVISIBLE_EDGE, diagnostic.kind)
+        assertEquals("·：", diagnostic.suggestion)
+    }
+
+    @Test
+    fun `diagnose detects look alike middle dot`() {
+        // 日文中点 U+30FB 与中文间隔号 U+00B7 在手机上几乎无法区分
+        val body = "仙工开物・：火山中"
+        val diagnostic = TxtReplaceEngine.diagnose(body, "·：", TxtReplaceEngine.Options(regex = false))
+        assertEquals(TxtReplaceEngine.DiagnosticKind.CHAR_FORM, diagnostic.kind)
+        assertEquals("・：", diagnostic.suggestion)
+        assertTrue(diagnostic.detail.contains("U+30FB"))
+    }
+
+    @Test
+    fun `diagnose detects halfwidth colon`() {
+        val body = "仙工开物·:火山中"
+        val diagnostic = TxtReplaceEngine.diagnose(body, "·：", TxtReplaceEngine.Options(regex = false))
+        assertEquals(TxtReplaceEngine.DiagnosticKind.CHAR_FORM, diagnostic.kind)
+        assertEquals("·:", diagnostic.suggestion)
+    }
+
+    @Test
+    fun `diagnose shows nearby text when nothing is close`() {
+        val body = "这是一段完全没有目标符号的正文内容"
+        val diagnostic = TxtReplaceEngine.diagnose(body, "·：", TxtReplaceEngine.Options(regex = false))
+        assertEquals(TxtReplaceEngine.DiagnosticKind.NONE, diagnostic.kind)
+    }
+
+    @Test
     fun `preview replaced text equals replaceAll result`() {
         val options = TxtReplaceEngine.Options(regex = true)
         val find = "广告：请访问 (\\S+) 获取最新地址"

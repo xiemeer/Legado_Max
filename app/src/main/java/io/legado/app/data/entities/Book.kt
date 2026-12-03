@@ -35,7 +35,9 @@ import kotlin.math.max
 @TypeConverters(Book.Converters::class)
 @Entity(
     tableName = "books",
-    indices = [Index(value = ["name", "author"], unique = true)],
+    // 唯一索引含 origin：同名同作者但来源不同（本地书 / 不同书源）各存一条，互不覆盖。
+    // 规则与迁移 SQL 集中在 BookIdentity，改动时同步。
+    indices = [Index(value = ["name", "author", "origin"], unique = true)],
 )
 data class Book(
     // 详情页Url(本地书源存储完整文件路径)
@@ -419,6 +421,7 @@ data class Book(
     fun createBookMark(): Bookmark = Bookmark(
         bookName = name,
         bookAuthor = author,
+        bookUrl = bookUrl,
     )
 
     fun save() {

@@ -53,7 +53,9 @@ import io.legado.app.help.LauncherIconHelp
 import io.legado.app.help.book.isLocal
 import io.legado.app.help.book.upType
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.BookIdentity
 import io.legado.app.help.book.BookLocalCover
+import io.legado.app.help.book.ReadRecordIdentity
 import io.legado.app.help.config.LocalConfig
 import io.legado.app.help.config.ReadBookConfig
 import io.legado.app.help.config.ThemeConfig
@@ -364,7 +366,21 @@ object Restore {
             progress("bookmark.json")
             fileToListT<Bookmark>(plan.dir.path, "bookmark.json")?.let { list ->
                 if (plan.shouldReplace("bookmark.json")) appDb.bookmarkDao.deleteAll()
-                appDb.bookmarkDao.insert(*list.toTypedArray())
+                // 旧备份只有书名 + 作者，按当前书架补出 bookUrl，避免同名书互相串书签
+                val books = appDb.bookDao.all
+                appDb.bookmarkDao.insert(
+                    *list.map {
+                        if (it.bookUrl.isBlank()) {
+                            it.copy(
+                                bookUrl = ReadRecordIdentity.resolveBookUrl(
+                                    it.bookName, it.bookAuthor, books,
+                                ),
+                            )
+                        } else {
+                            it
+                        }
+                    }.toTypedArray(),
+                )
             }
         }
 
@@ -552,9 +568,27 @@ object Restore {
                 emptyList()
             }
             if (readRecords.isNotEmpty() || readRecordDetails.isNotEmpty() || readRecordSessions.isNotEmpty()) {
-                val bookAuthorMap = appDb.bookDao.all
+                val books = appDb.bookDao.all
+                val bookAuthorMap = books
                     .mapNotNull { book -> book.author.trim().ifBlank { null }?.let { book.name to it } }
                     .toMap()
+                // 旧备份的阅读记录没有 bookUrl，按当前书架补出来，否则同一设备的多本书会撞主键
+                val resolve: (String, String, String) -> String = { bookUrl, bookName, bookAuthor ->
+                    if (bookUrl.isBlank()) {
+                        ReadRecordIdentity.resolveBookUrl(bookName, bookAuthor, books)
+                    } else {
+                        bookUrl
+                    }
+                }
+                val fixedRecords = readRecords.map {
+                    it.copy(bookUrl = resolve(it.bookUrl, it.bookName, it.bookAuthor))
+                }
+                val fixedDetails = readRecordDetails.map {
+                    it.copy(bookUrl = resolve(it.bookUrl, it.bookName, it.bookAuthor))
+                }
+                val fixedSessions = readRecordSessions.map {
+                    it.copy(bookUrl = resolve(it.bookUrl, it.bookName, it.bookAuthor))
+                }
                 val replaceRecords = plan.policy == RestorePolicy.Replace &&
                     plan.hasAny("readRecord.json", "readRecordDetail.json", "readRecordSession.json")
                 appDb.withTransaction {
@@ -564,7 +598,7 @@ object Restore {
                         appDb.readRecordDao.clearSessions()
                     }
                     ReadRecordRepository(appDb.readRecordDao).apply {
-                        importRecords(readRecords, readRecordDetails, readRecordSessions)
+                        importRecords(fixedRecords, fixedDetails, fixedSessions)
                         repairRecords { bookName -> bookAuthorMap[bookName] }
                     }
                 }
@@ -1271,11 +1305,9 @@ object Restore {
                         val localBooks = appDb.bookDao.all
                         LogUtils.d(TAG, "当前数据库中有 ${localBooks.size} 本书")
 
-                        val missingBooks = books.filter { book ->
-                            val exists = localBooks.any { it.bookUrl == book.bookUrl || it.name == book.name }
-                            LogUtils.d(TAG, "书籍《${book.name}》${if (exists) "已存在" else "不存在"}")
-                            !exists
-                        }.map { book ->
+                        // 按 bookUrl 或 (name, author, origin) 判重：只比书名会把同名不同来源的
+                        // 本地书与网络书误判成已存在，少恢复一份
+                        val missingBooks = BookIdentity.missing(books, localBooks).map { book ->
                             book.copy(
                                 group = 0,
                                 type = book.type and BookType.notShelf.inv(),

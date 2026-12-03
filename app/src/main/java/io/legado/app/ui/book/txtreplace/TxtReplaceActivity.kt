@@ -54,7 +54,8 @@ class TxtReplaceActivity : BaseComposeActivity() {
             onToggleIgnoreCase = viewModel::toggleIgnoreCase,
             onToggleDotAll = viewModel::toggleDotAll,
             onPreview = viewModel::preview,
-            onSave = viewModel::save
+            onSave = viewModel::save,
+            onApplySuggestion = viewModel::applySuggestion
         )
     }
 

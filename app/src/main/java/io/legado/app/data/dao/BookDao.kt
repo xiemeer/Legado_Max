@@ -526,8 +526,17 @@ interface BookDao {
     @Query("select exists(select 1 from books where bookUrl = :bookUrl)")
     fun has(bookUrl: String): Boolean
 
-    @Query("select exists(select 1 from books where name = :name and author = :author)")
-    fun has(name: String, author: String): Boolean
+    /**
+     * 书架里是否已有同名同作者的「网络书」。
+     *
+     * 本地书与 WebDAV 书不算：唯一索引放宽到 (name, author, origin) 后，
+     * 它们可以和网络书同时存在，不应挡住从书源再次添加。
+     */
+    @Query(
+        """select exists(select 1 from books where name = :name and author = :author
+        and (origin like 'http://%' or origin like 'https://%'))""",
+    )
+    fun hasWebBook(name: String, author: String): Boolean
 
     @Query(
         """select exists(select 1 from books where type & ${BookType.local} > 0

@@ -36,13 +36,14 @@ object ReadSessionRecorder {
     @Synchronized
     fun onReadStart(
         deviceId: String,
+        bookUrl: String,
         bookName: String,
         bookAuthor: String,
         chapterTitle: String,
         now: Long = System.currentTimeMillis()
     ) {
         val open = openSession
-        if (open != null && isSameBook(open, deviceId, bookName, bookAuthor)) {
+        if (open != null && isSameBook(open, deviceId, bookUrl)) {
             return
         }
         if (open != null) {
@@ -50,6 +51,7 @@ object ReadSessionRecorder {
         }
         openSession = ReadRecordSession(
             deviceId = deviceId,
+            bookUrl = bookUrl,
             bookName = bookName,
             bookAuthor = bookAuthor,
             startTime = now,
@@ -65,18 +67,20 @@ object ReadSessionRecorder {
     @Synchronized
     fun onReadTick(
         deviceId: String,
+        bookUrl: String,
         bookName: String,
         bookAuthor: String,
         chapterTitle: String,
         now: Long = System.currentTimeMillis()
     ) {
         var open = openSession
-        if (open == null || !isSameBook(open, deviceId, bookName, bookAuthor)) {
+        if (open == null || !isSameBook(open, deviceId, bookUrl)) {
             if (open != null) {
                 saveLocked(open)
             }
             open = ReadRecordSession(
                 deviceId = deviceId,
+                bookUrl = bookUrl,
                 bookName = bookName,
                 bookAuthor = bookAuthor,
                 startTime = now,
@@ -107,12 +111,10 @@ object ReadSessionRecorder {
     private fun isSameBook(
         session: ReadRecordSession,
         deviceId: String,
-        bookName: String,
-        bookAuthor: String
+        bookUrl: String,
     ): Boolean {
         return session.deviceId == deviceId &&
-            session.bookName == bookName &&
-            session.bookAuthor == bookAuthor
+            session.bookUrl == bookUrl
     }
 
     private fun saveLocked(session: ReadRecordSession) {

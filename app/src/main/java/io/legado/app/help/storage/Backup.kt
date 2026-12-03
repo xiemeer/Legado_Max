@@ -911,7 +911,8 @@ object Backup {
     fun mergeReadRecordsForLegacyCompat(records: List<ReadRecord>): List<ReadRecord> {
         if (records.isEmpty()) return records
         return records
-            .groupBy { it.bookName }
+            // 按 bookUrl 分组：同名同作者的不同来源书是两本，合并导出会让恢复后又粘在一起
+            .groupBy { it.bookUrl }
             .map { (_, group) ->
                 // 合并后 deviceId 统一为空字符串，
                 // 因为原始项目 readRecord 主键是 (deviceId, bookName)，

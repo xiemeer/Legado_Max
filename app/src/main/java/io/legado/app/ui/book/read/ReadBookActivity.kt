@@ -100,6 +100,7 @@ import io.legado.app.ui.book.source.edit.BookSourceEditActivity
 import io.legado.app.ui.book.toc.TocActivityResult
 import io.legado.app.ui.book.toc.rule.TxtTocRuleDialog
 import io.legado.app.ui.book.txtreplace.TxtReplaceActivity
+import io.legado.app.ui.book.txtsolidify.TxtSolidifyActivity
 import io.legado.app.ui.browser.WebViewActivity
 import io.legado.app.ui.dict.DictDialog
 import io.legado.app.ui.file.HandleFileContract
@@ -689,6 +690,17 @@ class ReadBookActivity :
                 if (it.isLocalTxt) TxtReplaceActivity.start(this, it.bookUrl)
             }
 
+            R.id.menu_txt_solidify -> ReadBook.book?.let {
+                if (it.isLocalTxt) {
+                    TxtSolidifyActivity.start(
+                        this,
+                        it.bookUrl,
+                        useReplace = it.getUseReplaceRule(),
+                        reSegment = it.getReSegment(),
+                    )
+                }
+            }
+
             R.id.menu_reverse_content -> ReadBook.book?.let {
                 viewModel.reverseContent(it)
             }
@@ -1177,7 +1189,7 @@ class ReadBookActivity :
     }
 
     private suspend fun currentShareNoteReadTime(book: Book, now: Long): Long {
-        val saved = appDb.readRecordDao.getReadTime(AppConst.androidId, book.name, book.getRealAuthor()) ?: 0L
+        val saved = appDb.readRecordDao.getReadTime(AppConst.androidId, book.bookUrl) ?: 0L
         val live = if (AppConfig.enableReadRecord && ReadBook.book?.bookUrl == book.bookUrl) {
             (now - ReadBook.readStartTime).coerceAtLeast(0L)
         } else {
