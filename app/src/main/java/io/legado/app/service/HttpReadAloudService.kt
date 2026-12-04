@@ -69,7 +69,11 @@ import java.net.SocketTimeoutException
 class HttpReadAloudService : BaseReadAloudService(),
     Player.Listener {
     private val exoPlayer: ExoPlayer by lazy {
-        ExoPlayer.Builder(this).build()
+        ExoPlayer.Builder(this).build().apply {
+            // 在线朗读的语速由播放器负责：绝大多数 HttpTTS 服务端不按 speakSpeed 变速，
+            // 交给 ExoPlayer 用 Sonic 做不变调变速，实时且无额外延迟。
+            setPlaybackSpeed(playSpeedOf(speechRate))
+        }
     }
     private val ttsFolderPath: String by lazy {
         cacheDir.absolutePath + File.separator + "httpTTS" + File.separator
@@ -89,6 +93,14 @@ class HttpReadAloudService : BaseReadAloudService(),
         CustomLoadErrorHandlingPolicy()
     }
     private var speechRate: Int = AppConfig.speechRatePlay + 5
+
+    /**
+     * speakSpeed 语义为「语速档 + 5」，10 表示 1.0x，取值范围 5~50。
+     * 换算成播放倍速 0.5x~5x，交由 ExoPlayer 的 Sonic 处理器执行（变速不变调）。
+     */
+    private fun playSpeedOf(speakSpeed: Int): Float =
+        (speakSpeed / 10f).coerceIn(0.5f, 5f)
+
     private var downloadTask: Coroutine<*>? = null
     private var playIndexJob: Job? = null
     private var downloadErrorNo: Int = 0
@@ -519,6 +531,7 @@ class HttpReadAloudService : BaseReadAloudService(),
         downloadTask?.cancel()
         exoPlayer.stop()
         speechRate = AppConfig.speechRatePlay + 5
+        exoPlayer.setPlaybackSpeed(playSpeedOf(speechRate))
         if (AppConfig.streamReadAloudAudio) {
             downloadAndPlayAudiosStream()
         } else {
