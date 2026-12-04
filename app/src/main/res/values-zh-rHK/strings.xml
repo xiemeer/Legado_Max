@@ -2183,4 +2183,27 @@
     <string name="backup_encrypt_s">僅對上傳到 WebDAV 的備份包使用 AES-GCM 加密，需先設定備份密碼</string>
     <string name="backup_keep_count_t">保留最近備份數</string>
     <string name="fvd_manifest_summary">%1$s · %2$s · %3$d 項</string>
+
+    <!-- 章节梗概 -->
+    <string name="summary_generate">生成章節梗概</string>
+    <string name="summary_stop">停止產生</string>
+    <string name="summary_stopped">已停止產生</string>
+    <string name="summary_show">顯示梗概</string>
+    <string name="summary_clear">清除梗概</string>
+    <string name="summary_clear_confirm">確定刪除本書已產生的全部章節梗概？</string>
+    <string name="summary_cleared">已清除</string>
+    <string name="summary_range_tip">只處理本地書與已下載的章節，未下載的會自動跳過</string>
+    <string name="summary_range_all">全書已下載的章節</string>
+    <string name="summary_range_custom">指定章節範圍</string>
+    <string name="summary_range_current">目前章節</string>
+    <string name="summary_range_start">起始章</string>
+    <string name="summary_range_end">結束章</string>
+    <string name="summary_range_to">到</string>
+    <string name="summary_range_invalid">章節範圍不合法</string>
+    <string name="summary_skip_done">跳過已產生的章節</string>
+    <string name="summary_progress">正在產生梗概 %1$d/%2$d</string>
+    <string name="summary_done">產生完成：%1$d 章，跳過 %2$d 章未下載、%3$d 章正文為空</string>
+    <string name="summary_unsupported">音頻、圖片、視頻與下載站的書不支援產生梗概</string>
+    <string name="summary_people_prefix">人物：%1$s</string>
+    <string name="summary_keywords_prefix">關鍵詞：%1$s</string>
 </resources>

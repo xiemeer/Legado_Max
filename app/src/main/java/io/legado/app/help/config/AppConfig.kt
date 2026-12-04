@@ -793,6 +793,13 @@ object AppConfig : SharedPreferences.OnSharedPreferenceChangeListener {
             appCtx.putPrefBoolean(PreferKey.tocCountWords, value)
         }
 
+    /** 目录里是否展示章节梗概块（默认关闭，首次生成后自动打开） */
+    var tocShowChapterSummary: Boolean
+        get() = appCtx.getPrefBoolean(PreferKey.tocShowChapterSummary, false)
+        set(value) {
+            appCtx.putPrefBoolean(PreferKey.tocShowChapterSummary, value)
+        }
+
     var tocCollapseVolumeName: Boolean
         get() = appCtx.getPrefBoolean(PreferKey.tocCollapseVolumeName)
         set(value) {

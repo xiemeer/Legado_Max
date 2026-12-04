@@ -23,7 +23,7 @@ object DatabaseMigrations {
             migration_35_36, migration_36_37, migration_37_38, migration_38_39,
             migration_39_40, migration_40_41, migration_41_42, migration_42_43,
             migration_95_96, migration_96_97, migration_97_98, migration_98_99,
-            migration_99_100, migration_100_101, migration_101_102
+            migration_99_100, migration_100_101, migration_101_102, migration_102_103
         )
     }
 
@@ -722,6 +722,37 @@ object DatabaseMigrations {
     // 迁移时按「同名同作者 → 同名」回填 bookUrl，书已删除的用 legacy: 合成键，
     // 保证主键唯一、历史数据不丢。规则见 ReadRecordIdentity。
     // =======================================================================
+    /**
+     * 新增章节梗概表。纯派生数据，迁移只建表与索引，不搬运任何既有数据。
+     */
+    private val migration_102_103 = object : Migration(102, 103) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `chapter_summaries` (
+                    `bookUrl` TEXT NOT NULL,
+                    `chapterIndex` INTEGER NOT NULL,
+                    `chapterTitle` TEXT NOT NULL,
+                    `oneLine` TEXT NOT NULL,
+                    `pointsText` TEXT NOT NULL,
+                    `people` TEXT NOT NULL,
+                    `keywords` TEXT NOT NULL,
+                    `charCount` INTEGER NOT NULL,
+                    `version` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`bookUrl`, `chapterIndex`),
+                    FOREIGN KEY(`bookUrl`) REFERENCES `books`(`bookUrl`)
+                        ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_chapter_summaries_bookUrl` " +
+                    "ON `chapter_summaries` (`bookUrl`)"
+            )
+        }
+    }
+
     private val migration_101_102 = object : Migration(101, 102) {
         override fun migrate(db: SupportSQLiteDatabase) {
             migrateBookmarks(db)

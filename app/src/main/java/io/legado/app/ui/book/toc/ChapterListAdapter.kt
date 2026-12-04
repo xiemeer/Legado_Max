@@ -3,11 +3,15 @@ package io.legado.app.ui.book.toc
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
 import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import io.legado.app.R
 import io.legado.app.base.adapter.DiffRecyclerAdapter
 import io.legado.app.base.adapter.ItemViewHolder
+import io.legado.app.data.dao.ChapterSummaryLite
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookChapter
 import io.legado.app.databinding.ItemChapterListBinding
@@ -41,6 +45,20 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
     private var chapterOrderMap: Map<Int, Int> = emptyMap()
     private val collapsedVolumes = mutableSetOf<Int>()
     private var pendingVolumeToggleIndex: Int? = null
+
+    /** 章节序号 → 梗概，直接引用 ViewModel 的实时表，避免整表复制 */
+    var summarySource: Map<Int, ChapterSummaryLite> = emptyMap()
+    /** 章节序号 → 要点原文，详细模式下一次性载入，滚动时零查询 */
+    var pointsByIndex: Map<Int, String> = emptyMap()
+    var showSummary: Boolean = AppConfig.tocShowChapterSummary
+    /** 搜索关键词，用于梗概内高亮 */
+    var highlightKey: String? = null
+    /** 开关关闭时，长按临时展开的章节序号 */
+    private val peekExpanded = mutableSetOf<Int>()
+
+    private val highlightColor by lazy {
+        (context.accentColor and 0x00FFFFFF) or 0x40000000
+    }
 
     override val diffItemCallback: DiffUtil.ItemCallback<BookChapter>
         get() = object : DiffUtil.ItemCallback<BookChapter>() {
@@ -195,6 +213,102 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
                 notifyItemChanged(index, true)
             }
         }
+    }
+
+    /** 关闭总开关时清掉长按临时展开，否则这些行会留着一块梗概 */
+    fun clearPeek() {
+        peekExpanded.clear()
+    }
+
+    /** 梗概批量更新：只刷新变化的行，避免整表重绑 */
+    fun onSummariesChanged(indexes: List<Int>, replaceAll: Boolean) {
+        if (replaceAll || indexes.isEmpty()) {
+            notifyItemRangeChanged(0, itemCount)
+            return
+        }
+        val positions = HashMap<Int, Int>(indexes.size)
+        getItems().forEachIndexed { position, chapter ->
+            if (chapter.index in indexes) positions[chapter.index] = position
+        }
+        indexes.forEach { chapterIndex ->
+            positions[chapterIndex]?.let { notifyItemChanged(it) }
+        }
+    }
+
+    /** 渲染梗概块：标题对不上（目录位移）就不显示，宁缺勿错 */
+    private fun bindSummary(binding: ItemChapterListBinding, chapter: BookChapter) {
+        if (chapter.isVolume) {
+            binding.llSummary.gone()
+            return
+        }
+        val summary = summarySource[chapter.index]
+        val matched = summary != null && summary.chapterTitle == chapter.title.take(120)
+        if (!matched) {
+            peekExpanded.remove(chapter.index)
+            binding.llSummary.gone()
+            return
+        }
+        if (!showSummary && chapter.index !in peekExpanded) {
+            binding.llSummary.gone()
+            return
+        }
+        binding.llSummary.visible()
+        binding.tvSummaryOne.text = highlight(summary.oneLine)
+
+        val points = pointsByIndex[chapter.index]
+        if (points.isNullOrBlank()) {
+            binding.tvSummaryPoints.gone()
+        } else {
+            binding.tvSummaryPoints.visible()
+            val text = points.lines()
+                .filter { it.isNotBlank() }
+                .joinToString("\n") { "· $it" }
+            binding.tvSummaryPoints.text = highlight(text)
+        }
+
+        if (summary.people.isBlank()) {
+            binding.tvSummaryPeople.gone()
+        } else {
+            binding.tvSummaryPeople.visible()
+            binding.tvSummaryPeople.text = highlight(
+                context.getString(
+                    R.string.summary_people_prefix,
+                    summary.people.replace(" ", "　")
+                )
+            )
+        }
+
+        if (summary.keywords.isBlank()) {
+            binding.tvSummaryKeywords.gone()
+        } else {
+            binding.tvSummaryKeywords.visible()
+            binding.tvSummaryKeywords.text = highlight(
+                context.getString(
+                    R.string.summary_keywords_prefix,
+                    summary.keywords.replace(" ", "　")
+                )
+            )
+        }
+    }
+
+    /** 命中词高亮，只看梗概块，不动标题 */
+    private fun highlight(text: String): CharSequence {
+        val key = highlightKey
+        if (key.isNullOrBlank() || text.isEmpty()) return text
+        val spannable = SpannableString(text)
+        var from = text.indexOf(key, 0, true)
+        var guard = 0
+        while (from >= 0 && guard < 200) {
+            spannable.setSpan(
+                BackgroundColorSpan(highlightColor),
+                from,
+                from + key.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+            from = text.indexOf(key, from + key.length, true)
+            guard++
+        }
+        return spannable
     }
 
     fun clearDisplayTitle() {
@@ -357,6 +471,7 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
                 upHasCache(binding, isDur, cached, downloaded)
             }
         }
+        bindSummary(binding, item)
     }
 
     override fun registerListener(holder: ItemViewHolder, binding: ItemChapterListBinding) {
@@ -371,7 +486,16 @@ class ChapterListAdapter(context: Context, val callback: Callback) :
         }
         holder.itemView.setOnLongClickListener {
             getItem(holder.layoutPosition)?.let { item ->
-                context.longToastOnUi(getDisplayTitle(item))
+                if (item.isVolume) return@let
+                val summary = summarySource[item.index]
+                val matched = summary != null && summary.chapterTitle == item.title.take(120)
+                if (!showSummary && matched) {
+                    // 开关关闭时，长按单章临时展开/收起梗概
+                    if (!peekExpanded.remove(item.index)) peekExpanded.add(item.index)
+                    notifyChapterChanged(item.index)
+                } else {
+                    context.longToastOnUi(getDisplayTitle(item))
+                }
             }
             true
         }

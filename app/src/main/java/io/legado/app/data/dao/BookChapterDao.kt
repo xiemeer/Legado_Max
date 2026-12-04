@@ -19,6 +19,24 @@ interface BookChapterDao {
     @Query("SELECT * FROM chapters where bookUrl = :bookUrl and `index` >= :start and `index` <= :end and title like '%'||:key||'%' order by `index`")
     fun search(bookUrl: String, key: String, start: Int, end: Int): List<BookChapter>
 
+    /**
+     * 目录搜索：标题 + 梗概（一句话/要点/人物/关键词）一起匹配。
+     * 梗概表为空时 LEFT JOIN 不产生额外行，行为与只搜标题完全一致。
+     */
+    @Query(
+        """SELECT c.* FROM chapters AS c
+           LEFT JOIN chapter_summaries AS s
+             ON s.bookUrl = c.bookUrl AND s.chapterIndex = c.`index`
+           WHERE c.bookUrl = :bookUrl AND c.`index` <= :end
+             AND (c.title LIKE '%'||:key||'%'
+               OR IFNULL(s.oneLine,'') LIKE '%'||:key||'%'
+               OR IFNULL(s.pointsText,'') LIKE '%'||:key||'%'
+               OR IFNULL(s.people,'') LIKE '%'||:key||'%'
+               OR IFNULL(s.keywords,'') LIKE '%'||:key||'%')
+           ORDER BY c.`index`"""
+    )
+    fun searchWithSummary(bookUrl: String, key: String, end: Int): List<BookChapter>
+
     @Query("select * from chapters where bookUrl = :bookUrl order by `index`")
     fun getChapterList(bookUrl: String): List<BookChapter>
 

@@ -188,6 +188,7 @@ object PreferKey {
     const val uploadRule = "uploadRule"
     const val tocUiUseReplace = "tocUiUseReplace"
     const val tocCountWords = "tocCountWords"
+    const val tocShowChapterSummary = "tocShowChapterSummary"
     const val tocCollapseVolumeName = "tocCollapseVolumeName"
     const val tocShowFullChapterName = "tocShowFullChapterName"
     const val tocShowChapterIndex = "tocShowChapterIndex"

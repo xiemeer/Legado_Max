@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingStart="24dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="24dp"
+    android:paddingBottom="0dp">
+
+    <TextView
+        android:id="@+id/tv_summary_range_tip"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingBottom="8dp"
+        android:text="@string/summary_range_tip"
+        android:textColor="@color/secondaryText"
+        android:textSize="13sp" />
+
+    <RadioGroup
+        android:id="@+id/rg_summary_range"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <RadioButton
+            android:id="@+id/rb_summary_all"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:checked="true"
+            android:text="@string/summary_range_all"
+            android:textSize="15sp" />
+
+        <RadioButton
+            android:id="@+id/rb_summary_range"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/summary_range_custom"
+            android:textSize="15sp" />
+
+        <RadioButton
+            android:id="@+id/rb_summary_current"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/summary_range_current"
+            android:textSize="15sp" />
+    </RadioGroup>
+
+    <LinearLayout
+        android:id="@+id/ll_summary_range_inputs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="32dp"
+        android:paddingTop="4dp"
+        android:visibility="gone">
+
+        <EditText
+            android:id="@+id/et_summary_start"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="@string/summary_range_start"
+            android:importantForAutofill="no"
+            android:inputType="number"
+            android:maxLength="6"
+            android:minHeight="40dp"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="@string/summary_range_to"
+            android:textColor="@color/secondaryText" />
+
+        <EditText
+            android:id="@+id/et_summary_end"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:hint="@string/summary_range_end"
+            android:importantForAutofill="no"
+            android:inputType="number"
+            android:maxLength="6"
+            android:minHeight="40dp"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <CheckBox
+        android:id="@+id/cb_summary_skip_done"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:checked="true"
+        android:paddingTop="4dp"
+        android:text="@string/summary_skip_done"
+        android:textSize="15sp" />
+
+</LinearLayout>

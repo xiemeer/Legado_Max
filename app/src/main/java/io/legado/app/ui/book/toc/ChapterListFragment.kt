@@ -66,6 +66,34 @@ class ChapterListFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_chapt
         viewModel.bookData.observe(this@ChapterListFragment) {
             initBook(it)
         }
+        viewModel.summaryUpdates.observe(this@ChapterListFragment) { update ->
+            adapter.summarySource = viewModel.summaryMap
+            adapter.showSummary = AppConfig.tocShowChapterSummary
+            if (update.replaceAll && adapter.showSummary) {
+                viewModel.loadSummaryPoints { points ->
+                    adapter.pointsByIndex = points
+                    adapter.onSummariesChanged(emptyList(), true)
+                }
+            } else {
+                adapter.onSummariesChanged(update.indexes, update.replaceAll)
+            }
+        }
+        viewModel.summaryProgress.observe(this@ChapterListFragment) { progress ->
+            upSummaryProgress(progress)
+        }
+    }
+
+    private fun upSummaryProgress(progress: TocViewModel.SummaryProgress?) {
+        progress ?: return
+        if (progress.running) {
+            binding.tvTocLoading.visible()
+            binding.tvTocLoading.text = requireContext().getString(
+                R.string.summary_progress, progress.done, progress.total
+            )
+        } else {
+            binding.tvTocLoading.text = requireContext().getString(R.string.loading)
+            binding.tvTocLoading.gone()
+        }
     }
 
     private fun initRecyclerView() {
@@ -104,6 +132,7 @@ class ChapterListFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_chapt
             shouldAutoScrollToCurrent = true
             durChapterIndex = book.durChapterIndex
             upChapterList(null)
+            viewModel.loadSummaries()
             AppLog.putReaderDebug("[TOC-Frag] initBook after upChapterList: adapter.itemCount=${adapter.itemCount}")
             // 如果数据库为空且不是本地书，可能正在渐进加载中，延迟重试
             if (adapter.itemCount == 0 && !book.isLocal) {
@@ -219,9 +248,12 @@ class ChapterListFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_chapt
                             AppLog.putReaderDebug("[TOC-Frag] DB查询结果: count=${it.size}")
                         }
 
-                    else -> appDb.bookChapterDao.search(viewModel.bookUrl, searchKey, 0, end)
+                    else -> appDb.bookChapterDao.searchWithSummary(viewModel.bookUrl, searchKey, end)
                 }
             }.let {
+                adapter.highlightKey = searchKey
+                adapter.summarySource = viewModel.summaryMap
+                adapter.showSummary = AppConfig.tocShowChapterSummary
                 adapter.setChapterItems(
                     it,
                     applyCollapse = searchKey.isNullOrBlank(),
@@ -282,6 +314,21 @@ class ChapterListFragment : VMBaseFragment<TocViewModel>(R.layout.fragment_chapt
 
     override fun upAdapter() {
         adapter.notifyItemRangeChanged(0, adapter.itemCount)
+    }
+
+    override fun refreshSummaryDisplay() {
+        adapter.summarySource = viewModel.summaryMap
+        adapter.showSummary = AppConfig.tocShowChapterSummary
+        if (adapter.showSummary) {
+            // 详细模式要连要点一起显示，一次性载入，滚动时不再查库
+            viewModel.loadSummaryPoints { points ->
+                adapter.pointsByIndex = points
+                adapter.onSummariesChanged(emptyList(), true)
+            }
+        } else {
+            adapter.clearPeek()
+            adapter.onSummariesChanged(emptyList(), true)
+        }
     }
 
     override val scope: CoroutineScope

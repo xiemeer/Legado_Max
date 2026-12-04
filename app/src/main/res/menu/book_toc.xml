@@ -66,6 +66,22 @@
             android:title="@string/show_chapter_index"
             app:showAsAction="never" />
 
+        <item
+            android:id="@+id/menu_generate_summary"
+            android:title="@string/summary_generate"
+            app:showAsAction="never" />
+
+        <item
+            android:id="@+id/menu_show_summary"
+            android:checkable="true"
+            android:title="@string/summary_show"
+            app:showAsAction="never" />
+
+        <item
+            android:id="@+id/menu_clear_summary"
+            android:title="@string/summary_clear"
+            app:showAsAction="never" />
+
     </group>
 
     <group

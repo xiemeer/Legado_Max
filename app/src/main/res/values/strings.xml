@@ -2821,4 +2821,27 @@ Night: %5$s / %6$s / %7$s / %8$s</string>
     <string name="txt_solidify_failed">Solidify failed: %1$s</string>
     <string name="txt_solidify_backup">Backup: %1$s</string>
     <string name="txt_solidify_unknown_error">Unknown error</string>
+
+    <!-- 章节梗概 -->
+    <string name="summary_generate">Chapter summary</string>
+    <string name="summary_stop">Stop generating</string>
+    <string name="summary_stopped">Generation stopped</string>
+    <string name="summary_show">Show summaries</string>
+    <string name="summary_clear">Clear summaries</string>
+    <string name="summary_clear_confirm">Delete all generated chapter summaries for this book?</string>
+    <string name="summary_cleared">Summaries cleared</string>
+    <string name="summary_range_tip">Only local books and downloaded chapters are processed; the rest are skipped automatically.</string>
+    <string name="summary_range_all">All downloaded chapters</string>
+    <string name="summary_range_custom">Custom chapter range</string>
+    <string name="summary_range_current">Current chapter</string>
+    <string name="summary_range_start">From</string>
+    <string name="summary_range_end">To</string>
+    <string name="summary_range_to">to</string>
+    <string name="summary_range_invalid">Invalid chapter range</string>
+    <string name="summary_skip_done">Skip chapters that already have a summary</string>
+    <string name="summary_progress">Generating summaries %1$d/%2$d</string>
+    <string name="summary_done">Done: %1$d chapters, skipped %2$d not downloaded, %3$d with no text</string>
+    <string name="summary_unsupported">Summaries are only available for text books</string>
+    <string name="summary_people_prefix">People: %1$s</string>
+    <string name="summary_keywords_prefix">Keywords: %1$s</string>
 </resources>

@@ -48,6 +48,18 @@ val Book.isImage: Boolean
 val Book.isMedia: Boolean
     get() = isAudio || isVideo
 
+/**
+ * 能否生成章节梗概。
+ *
+ * 必须是文字书：音频/视频/图片书的「正文」是媒体地址，只提供下载服务的网站给的是下载链接，
+ * 都不含可抽取的文字。
+ *
+ * 用「含 text 且不含任何非文字位」而不是等值判断：type 里还混着 local/archive/updateError
+ * 这类标志位（从压缩包导入的 epub 就是 text|local|archive），等值判断会误杀。
+ */
+val Book.isSummarySupported: Boolean
+    get() = isType(BookType.text) && !isAudio && !isVideo && !isImage && !isWebFile
+
 val Book.isLocal: Boolean
     get() {
         if (type == 0) {

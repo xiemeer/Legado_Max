@@ -2805,4 +2805,27 @@
     <string name="txt_solidify_failed">固化失败：%1$s</string>
     <string name="txt_solidify_backup">备份位置：%1$s</string>
     <string name="txt_solidify_unknown_error">未知错误</string>
+
+    <!-- 章节梗概 -->
+    <string name="summary_generate">生成章节梗概</string>
+    <string name="summary_stop">停止生成</string>
+    <string name="summary_stopped">已停止生成</string>
+    <string name="summary_show">显示梗概</string>
+    <string name="summary_clear">清除梗概</string>
+    <string name="summary_clear_confirm">确定删除本书已生成的全部章节梗概？</string>
+    <string name="summary_cleared">已清除</string>
+    <string name="summary_range_tip">只处理本地书与已下载的章节，未下载的会自动跳过</string>
+    <string name="summary_range_all">全书已下载的章节</string>
+    <string name="summary_range_custom">指定章节范围</string>
+    <string name="summary_range_current">当前章节</string>
+    <string name="summary_range_start">起始章</string>
+    <string name="summary_range_end">结束章</string>
+    <string name="summary_range_to">到</string>
+    <string name="summary_range_invalid">章节范围不合法</string>
+    <string name="summary_skip_done">跳过已生成的章节</string>
+    <string name="summary_progress">正在生成梗概 %1$d/%2$d</string>
+    <string name="summary_done">生成完成：%1$d 章，跳过 %2$d 章未下载、%3$d 章正文为空</string>
+    <string name="summary_unsupported">音频、图片、视频与下载站的书不支持生成梗概</string>
+    <string name="summary_people_prefix">人物：%1$s</string>
+    <string name="summary_keywords_prefix">关键词：%1$s</string>
 </resources>

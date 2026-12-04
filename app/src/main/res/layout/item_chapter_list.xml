@@ -13,13 +13,13 @@
         android:id="@+id/iv_volume_indicator"
         android:layout_width="20dp"
         android:layout_height="20dp"
+        android:layout_marginEnd="4dp"
         android:contentDescription="expand/collapse"
         android:src="@drawable/ic_arrow_right_fill"
         android:visibility="gone"
-        android:layout_marginEnd="4dp"
-        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintBottom_toBottomOf="@+id/tv_chapter_name"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintTop_toTopOf="@+id/tv_chapter_name"
         tools:ignore="HardcodedText"
         tools:visibility="visible" />
 
@@ -31,9 +31,9 @@
         android:paddingEnd="8dp"
         android:src="@drawable/ic_lock_outline"
         android:visibility="gone"
-        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintBottom_toBottomOf="@+id/tv_chapter_name"
         app:layout_constraintStart_toEndOf="@+id/iv_volume_indicator"
-        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintTop_toTopOf="@+id/tv_chapter_name"
         app:tint="@color/secondaryText"
         tools:ignore="HardcodedText,RtlSymmetry"
         tools:visibility="visible" />
@@ -43,55 +43,103 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:singleLine="true"
-        app:layout_constraintBottom_toTopOf="@+id/barrier"
-        app:layout_constraintStart_toEndOf="@+id/iv_locked"
+        app:layout_constraintBottom_toTopOf="@+id/ll_meta"
         app:layout_constraintEnd_toStartOf="@+id/iv_checked"
+        app:layout_constraintStart_toEndOf="@+id/iv_locked"
         app:layout_constraintTop_toTopOf="parent"
         tools:text="标题" />
 
-    <TextView
-        android:id="@+id/tv_tag"
-        android:layout_width="wrap_content"
+    <LinearLayout
+        android:id="@+id/ll_meta"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:singleLine="true"
-        android:textSize="12sp"
-        android:visibility="gone"
-        android:paddingEnd="18dp"
-        android:ellipsize="end"
-        app:layout_constrainedWidth="true"
+        android:orientation="vertical"
         app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintStart_toEndOf="@+id/iv_locked"
-        app:layout_constraintTop_toBottomOf="@+id/barrier"
-        app:layout_constraintEnd_toStartOf="@+id/tv_word_count"
-        app:layout_constraintHorizontal_chainStyle="packed"
-        app:layout_constraintHorizontal_bias="0"
-        tools:ignore="RtlSymmetry"
-        tools:visibility="visible"
-        tools:text="时间" />
-
-    <TextView
-        android:id="@+id/tv_word_count"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:singleLine="true"
-        android:textSize="12sp"
-        android:visibility="gone"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintStart_toEndOf="@+id/tv_tag"
-        app:layout_constraintTop_toBottomOf="@+id/barrier"
         app:layout_constraintEnd_toStartOf="@+id/iv_checked"
-        app:layout_constraintHorizontal_bias="0"
-        app:layout_goneMarginStart="0dp"
-        tools:ignore="RtlSymmetry"
-        tools:visibility="visible"
-        tools:text="10字" />
+        app:layout_constraintStart_toEndOf="@+id/iv_locked"
+        app:layout_constraintTop_toBottomOf="@+id/tv_chapter_name">
 
-    <androidx.constraintlayout.widget.Barrier
-        android:id="@+id/barrier"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        app:barrierDirection="top"
-        app:constraint_referenced_ids="tv_word_count,tv_tag" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tv_tag"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="18dp"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textSize="12sp"
+                android:visibility="gone"
+                tools:ignore="RtlSymmetry"
+                tools:text="时间"
+                tools:visibility="visible" />
+
+            <TextView
+                android:id="@+id/tv_word_count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:singleLine="true"
+                android:textSize="12sp"
+                android:visibility="gone"
+                tools:ignore="RtlSymmetry"
+                tools:text="10字"
+                tools:visibility="visible" />
+        </LinearLayout>
+
+        <!-- 章节梗概：开关打开或长按临时展开时显示 -->
+        <LinearLayout
+            android:id="@+id/ll_summary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingTop="4dp"
+            android:visibility="gone"
+            tools:visibility="visible">
+
+            <TextView
+                android:id="@+id/tv_summary_one"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:lineSpacingExtra="2dp"
+                android:maxLines="2"
+                android:textSize="13sp"
+                tools:text="韩立在山道上遇见一名提着无鞘铁剑的青衫人，对方留下一路血迹往山上走去。" />
+
+            <TextView
+                android:id="@+id/tv_summary_points"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:lineSpacingExtra="3dp"
+                android:textSize="12sp"
+                tools:text="· 清晨韩立背着药篓下山，在山腰遇见一个青衫人。\n· 青衫人手里提着一柄没有剑鞘的铁剑。" />
+
+            <TextView
+                android:id="@+id/tv_summary_people"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textSize="12sp"
+                tools:text="人物：韩立　青衫人" />
+
+            <TextView
+                android:id="@+id/tv_summary_keywords"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:singleLine="true"
+                android:textSize="12sp"
+                tools:text="关键词：山道　药篓　血迹" />
+        </LinearLayout>
+    </LinearLayout>
 
     <ImageView
         android:id="@+id/iv_checked"
@@ -101,9 +149,9 @@
         android:padding="4dp"
         android:src="@drawable/ic_check"
         android:visibility="invisible"
-        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintBottom_toBottomOf="@+id/tv_chapter_name"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintTop_toTopOf="@+id/tv_chapter_name"
         app:tint="@color/secondaryText"
         tools:visibility="visible" />
 
