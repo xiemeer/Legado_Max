@@ -20,6 +20,7 @@ import io.legado.app.data.dao.BookShelfDisplay
 import io.legado.app.data.entities.Book
 import io.legado.app.data.entities.BookGroup
 import io.legado.app.databinding.FragmentBookshelf2Binding
+import io.legado.app.help.book.BookSortEngine
 import io.legado.app.help.book.BookTagManagement
 import io.legado.app.help.book.BookTagMatcher
 import io.legado.app.help.book.toSmartTagSnapshot
@@ -59,7 +60,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.max
 
 /**
  * 书架界面（style2：文件夹继承树）。
@@ -207,14 +207,22 @@ class BookshelfFragment2() :
         booksFlowJob?.cancel()
         booksFlowJob = viewLifecycleOwner.lifecycleScope.launch {
             appDb.bookDao.flowShelfByGroup(groupId).map { list ->
-                when (AppConfig.getBookSortByGroupId(groupId)) {
-                    1 -> list.sortedByDescending { it.latestChapterTime }
-                    2 -> list.sortedWith { o1, o2 -> o1.name.cnCompare(o2.name) }
-                    3 -> list.sortedBy { it.order }
-                    4 -> list.sortedByDescending { max(it.latestChapterTime, it.durChapterTime) }
-                    // SQL 已按 durChapterTime DESC 排序，无需再排
-                    else -> list
-                }
+                // 与书架列表页、书架管理页共用同一套排序，逆序选项在本样式同样生效
+                BookSortEngine.sort(
+                    list = list,
+                    bookSort = AppConfig.getBookSortByGroupId(groupId),
+                    keyOf = {
+                        BookSortEngine.SortKey(
+                            name = it.name,
+                            author = it.author,
+                            order = it.order,
+                            durChapterTime = it.durChapterTime,
+                            latestChapterTime = it.latestChapterTime,
+                        )
+                    },
+                    nameCompare = { a, b -> a.cnCompare(b) },
+                    authorCompare = { a, b -> a.cnCompare(b) },
+                )
             }.flowWithLifecycleAndDatabaseChangeFirst(
                 viewLifecycleOwner.lifecycle,
                 Lifecycle.State.STARTED,

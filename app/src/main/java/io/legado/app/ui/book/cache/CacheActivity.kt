@@ -27,6 +27,7 @@ import io.legado.app.databinding.ActivityCacheBookBinding
 import io.legado.app.databinding.DialogEditTextBinding
 import io.legado.app.databinding.DialogSelectSectionExportBinding
 import io.legado.app.help.book.BookHelp
+import io.legado.app.help.book.BookSortEngine
 import io.legado.app.help.book.contains
 import io.legado.app.help.book.getExportFileName
 import io.legado.app.help.book.isVideo
@@ -70,7 +71,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import splitties.init.appCtx
-import kotlin.math.max
 
 /**
  * cache/download 缓存界面
@@ -289,19 +289,22 @@ class CacheActivity :
             appDb.bookDao.flowByGroup(groupId).map { books ->
                 // 本地分组放行本地书，供重新导出并备份到 WebDAV；其他分组维持原过滤
                 val booksDownload = CacheBookFilter.visibleBooks(books, groupId)
-                when (AppConfig.getBookSortByGroupId(groupId)) {
-                    1 -> booksDownload.sortedByDescending { it.latestChapterTime }
-                    2 -> booksDownload.sortedWith { o1, o2 ->
-                        o1.name.cnCompare(o2.name)
-                    }
-
-                    3 -> booksDownload.sortedBy { it.order }
-                    4 -> booksDownload.sortedByDescending {
-                        max(it.latestChapterTime, it.durChapterTime)
-                    }
-
-                    else -> booksDownload.sortedByDescending { it.durChapterTime }
-                }
+                // 与书架、书架管理页共用排序逻辑，作者与三种逆序选项在此同样生效
+                BookSortEngine.sort(
+                    list = booksDownload,
+                    bookSort = AppConfig.getBookSortByGroupId(groupId),
+                    keyOf = {
+                        BookSortEngine.SortKey(
+                            name = it.name,
+                            author = it.author,
+                            order = it.order,
+                            durChapterTime = it.durChapterTime,
+                            latestChapterTime = it.latestChapterTime,
+                        )
+                    },
+                    nameCompare = { a, b -> a.cnCompare(b) },
+                    authorCompare = { a, b -> a.cnCompare(b) },
+                )
             }.flowWithLifecycleAndDatabaseChange(
                 lifecycle,
                 table = AppDatabase.BOOK_TABLE_NAME,
