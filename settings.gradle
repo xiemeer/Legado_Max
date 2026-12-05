@@ -1,18 +1,27 @@
+// GitHub Actions 的 runner 在海外：阿里云镜像在境外反而可能不可达，且部分新版本同步滞后
+// （KSP 2.x 的插件 marker 只发布在 Maven Central，Google Maven 上根本没有）。
+// 本地在中国大陆用镜像加速，CI 用官方源；CI 环境由 GitHub Actions 预置的 CI=true 识别。
 pluginManagement {
     repositories {
-        maven {
-            url 'https://maven.aliyun.com/repository/google'
-            content {
-                includeGroupByRegex("com\\.android.*")
-                includeGroupByRegex("com\\.google.*")
-                includeGroupByRegex("androidx.*")
+        if (System.getenv('CI') != null) {
+            google()
+            mavenCentral()
+            gradlePluginPortal()
+        } else {
+            maven {
+                url 'https://maven.aliyun.com/repository/google'
+                content {
+                    includeGroupByRegex("com\\.android.*")
+                    includeGroupByRegex("com\\.google.*")
+                    includeGroupByRegex("androidx.*")
+                }
             }
+            maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+            maven { url 'https://maven.aliyun.com/repository/public' }
+            // 源仓库回退（镜像缺失时才会用到，可能较慢/被墙）
+            gradlePluginPortal()
+            mavenCentral()
         }
-        maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
-        maven { url 'https://maven.aliyun.com/repository/public' }
-        // 源仓库回退（镜像缺失时才会用到，可能较慢/被墙）
-        gradlePluginPortal()
-        mavenCentral()
     }
 }
 plugins {
@@ -22,23 +31,27 @@ plugins {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        maven {
-            url 'https://maven.aliyun.com/repository/google'
-            content {
-                includeGroupByRegex("com\\.android.*")
-                includeGroupByRegex("com\\.google.*")
-                includeGroupByRegex("androidx.*")
+        if (System.getenv('CI') != null) {
+            google()
+            mavenCentral()
+        } else {
+            maven {
+                url 'https://maven.aliyun.com/repository/google'
+                content {
+                    includeGroupByRegex("com\\.android.*")
+                    includeGroupByRegex("com\\.google.*")
+                    includeGroupByRegex("androidx.*")
+                }
             }
+            maven { url 'https://maven.aliyun.com/repository/public' }
+            mavenCentral()
         }
-        maven { url 'https://maven.aliyun.com/repository/public' }
         maven {
             url = 'https://jitpack.io'
             content {
                 includeGroupByRegex("com\\.github.*")
             }
         }
-        // 源仓库回退（镜像缺失时才会用到，可能较慢/被墙）
-        mavenCentral()
     }
 }
 rootProject.name = 'legado'
