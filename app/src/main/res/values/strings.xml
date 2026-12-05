@@ -2793,7 +2793,7 @@ Night: %5$s / %6$s / %7$s / %8$s</string>
     <string name="batch_tag_option">%1$s (%2$d/%3$d)</string>
     <string name="batch_tag_empty">Select at least one tag first</string>
     <string name="batch_tag_result">Tags updated for %1$d books</string>
-    <string name="bookshelf_manage_search_hint">Filter by tag, title or author • %1$s</string>
+    <string name="bookshelf_manage_search_hint">Filter by tag, title, author or source address • %1$s</string>
     <string name="batch_save_cover">Save covers locally</string>
     <string name="batch_save_cover_no_selection">Select books first</string>
     <string name="batch_save_cover_confirm">Download the online covers of the selected books to this device, so they display offline and are included in backups. Books with a custom cover are skipped.</string>

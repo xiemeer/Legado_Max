@@ -2777,7 +2777,7 @@
     <string name="batch_tag_option">%1$s（%2$d/%3$d）</string>
     <string name="batch_tag_empty">请先选择至少一个标签</string>
     <string name="batch_tag_result">已更新 %1$d 本书的标签</string>
-    <string name="bookshelf_manage_search_hint">筛选标签 / 书名 / 作者 • %1$s</string>
+    <string name="bookshelf_manage_search_hint">筛选标签 / 书名 / 作者 / 书源地址 • %1$s</string>
     <string name="batch_save_cover">批量保存封面</string>
     <string name="batch_save_cover_no_selection">请先选择要保存封面的书籍</string>
     <string name="batch_save_cover_confirm">将把选中书籍的网络封面下载到本机，之后离线也能显示，并会随备份一起保存。已设置自定义封面的书会跳过；重复执行会覆盖更新。</string>
