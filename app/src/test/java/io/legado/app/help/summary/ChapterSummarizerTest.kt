@@ -36,7 +36,8 @@ class ChapterSummarizerTest {
         assertTrue("一句话不能为空", result.oneLine.isNotEmpty())
         assertTrue("要点不能为空", result.points.isNotEmpty())
         assertTrue("要点应有 3 条以上，实际 ${result.points.size}", result.points.size >= 3)
-        assertTrue("字数应大于 300", result.charCount > 300)
+        // 字数按汉字计（纯图片章节要判成空正文），样本约 240 个汉字
+        assertTrue("汉字数应大于 200，实际 ${result.charCount}", result.charCount > 200)
     }
 
     @Test
@@ -244,5 +245,103 @@ class ChapterSummarizerTest {
         CharacterExtractor.mergeNames(withJunk, listOf("皮羽柔子"))
         assertFalse("前面多粘一个字的变体不该进人名表，实际 $withJunk", withJunk.contains("皮羽柔子"))
         assertTrue("原有的人名要留下，实际 $withJunk", withJunk.contains("羽柔子"))
+    }
+
+    @Test
+    fun `ignores manner adverb before speech verb`() {
+        // 「一脸严肃道」的主语被省略了，抓到的是状语，线上曾把「严肃」当人名 156 章
+        val text = buildString {
+            repeat(5) { append("他一脸严肃道：“此事还需从长计议。”") }
+            repeat(3) { append("韩立看着山道，没有说话。") }
+        }
+        val result = ChapterSummarizer.summarize(text)
+        assertFalse(
+            "神态状语不该当人名，实际 ${result.people}",
+            result.people.contains("严肃"),
+        )
+    }
+
+    @Test
+    fun `ignores cultivation rank titles`() {
+        // 「七品尊者」是等级称谓，与真名「七修尊者」只差一个字
+        val text = buildString {
+            repeat(4) { append("这是一位七品尊者，实力远超常人。") }
+            repeat(3) { append("那位六品真君只是淡淡看了一眼。") }
+        }
+        val result = ChapterSummarizer.summarize(text)
+        assertFalse(
+            "品阶称谓不该当人名，实际 ${result.people}",
+            result.people.any { name ->
+                name.startsWith("七品") || name.startsWith("六品")
+            },
+        )
+    }
+
+    @Test
+    fun `recognizes surname-less names in subject position`() {
+        // 「庆尘」既不是百家姓开头也没有称谓结尾，只能靠主语位认出来
+        val text = buildString {
+            repeat(4) { append("庆尘坐在床上，低头看了一眼手机。") }
+            repeat(3) { append("庆尘走到胡同口，看着雨棚下下棋的老头。") }
+        }
+        val result = ChapterSummarizer.summarize(text)
+        assertTrue("主语位的主角要认出来，实际 ${result.people}", result.people.contains("庆尘"))
+    }
+
+    @Test
+    fun `does not use a question as the one line`() {
+        val text = buildString {
+            repeat(6) { append("镇天王究竟是怎么知道张涛有前途的？") }
+            repeat(2) { append("方平把茶碗放下，起身走出了屋子。") }
+        }
+        val result = ChapterSummarizer.summarize(text)
+        assertTrue("一句话不能为空", result.oneLine.isNotEmpty())
+        assertFalse("疑问句不该当一句话，实际 ${result.oneLine}", result.oneLine.trimEnd().endsWith("？"))
+    }
+
+    @Test
+    fun `drops the possessive prefix in front of a name`() {
+        // 乡土/家庭题材里「咱家果儿」「我家果儿」比正式称呼还多；
+        // 锚点会从第二个字起再匹配一次，于是「家」被当成姓氏，出来一个「家果儿」
+        val text = buildString {
+            repeat(3) { append("咱家果儿道：「我不嫁。」") }
+            repeat(2) { append("我家果儿笑道：「哥，你回来了。」") }
+            repeat(3) { append("媒人站在灶房门口，咱家果儿躲在里面不肯出来。") }
+        }
+        val result = ChapterSummarizer.summarize(text)
+        assertTrue("应认出果儿，实际 ${result.people}", result.people.contains("果儿"))
+        assertTrue(
+            "不能带「家」这类所属前缀，实际 ${result.people}",
+            result.people.none { it.contains("家果") },
+        )
+    }
+
+    @Test
+    fun `drops family collective nouns`() {
+        // 家族的合称指的是「一群人」，不是某个人；职位称呼（管家 / 舵主）仍指代具体某人，要留着
+        val text = buildString {
+            repeat(3) { append("王家老者道：「此事需从长计议。」") }
+            repeat(3) { append("自家少爷道：「不必了。」") }
+            repeat(3) { append("王家众人道：「都听家主的。」") }
+            repeat(3) { append("王管家道：「车已经备好了。」") }
+        }
+        val result = ChapterSummarizer.summarize(text)
+        for (bad in listOf("王家老者", "自家少爷", "王家众人", "王家", "老者", "众人")) {
+            assertFalse("$bad 不是人名，实际 ${result.people}", result.people.contains(bad))
+        }
+        assertTrue("姓 + 职位仍是有效称呼，实际 ${result.people}", result.people.contains("王管家"))
+    }
+
+    @Test
+    fun `counts only chinese characters as body`() {
+        // 图片站的正文就是一堆 img 标签，按字符数能过百，按汉字数是 0
+        val html = buildString {
+            repeat(6) { append("<img src=\"https://example.com/a.jpg\">\n") }
+        }
+        val result = ChapterSummarizer.summarize(html)
+        assertTrue(
+            "纯图片章节应判成空正文，实际 ${result.charCount}",
+            result.charCount < ChapterSummarizer.MIN_BODY_CHARS,
+        )
     }
 }

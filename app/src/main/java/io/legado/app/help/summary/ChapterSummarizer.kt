@@ -17,13 +17,22 @@ object ChapterSummarizer {
      * v2：修人物尾字污染、关键词前缀碎片、拟声叠词
      * v3：合并「……道。」这类悬空说话归属句
      * v4：人物改为锚点+已知人名+姓氏/称谓三通道召回，关键词排除全部人名而非仅前 6 位
+     * v5：新增主语位通道（非百家姓主角此前永远进不了人物栏）；
+     *     神态状语与品阶称谓否决；泛称词不再进关键词；摘要避开问句并收短；
+     *     字数改按汉字计，纯图片章节不再被当成有正文
+     * v6：人物剥离所属前缀（「X家 + 名」不再整串当人名）；要点保留单人上限
      */
-    const val VERSION = 4
+    const val VERSION = 6
 
     /** 默认要点上限 */
     const val MAX_POINTS = 10
 
-    /** 正文少于这个字数就不生成，扫描版 PDF、插图页会走到这里 */
+    /**
+     * 正文少于这个汉字数就不生成，扫描版 PDF、插图页会走到这里。
+     *
+     * 必须按汉字计而不是「非空白字符」：纯图片章节的正文是一串 `<img src=…>`，
+     * 按字符数轻松过百，会生成一段图片 URL 当梗概。
+     */
     const val MIN_BODY_CHARS = 50
 
     private const val MAX_KEYWORDS = 8
@@ -38,6 +47,8 @@ object ChapterSummarizer {
         val charCount: Int,
         /** 高置信人名（姓氏开头或称谓结尾），供跨章累积，弱证据的名字不进这里 */
         val solidNames: Set<String> = emptySet(),
+        /** 弱证据人名（主语位通道），只用来扩充书级人名表以便关键词排除 */
+        val looseNames: Set<String> = emptySet(),
     )
 
     /**
@@ -48,9 +59,16 @@ object ChapterSummarizer {
         raw: String,
         maxPoints: Int = MAX_POINTS,
         knownNames: Set<String> = emptySet(),
+        /**
+         * 书级人名表：只用于把「这是个人名」的词从关键词里排掉。
+         *
+         * 与 [knownNames] 分开是有意的：knownNames 会参与人物识别（权重更高、能拉起碎片），
+         * 一旦混进误判就会在整本书里越滚越大；这里只是个黑名单，错一个只脏一个词。
+         */
+        bookNames: Set<String> = emptySet(),
     ): Result {
         val body = TextSegmenter.normalize(raw)
-        val charCount = body.count { !it.isWhitespace() }
+        val charCount = body.count { it in '\u4e00'..'\u9fa5' }
         val sentences = TextSegmenter.splitSentences(body)
         val grams = KeywordExtractor.countGrams(body)
         val rawKeywords = KeywordExtractor.pick(grams, charCount, MAX_KEYWORDS)
@@ -62,12 +80,19 @@ object ChapterSummarizer {
         for (keyword in rawKeywords) {
             weights[keyword.word] = weightOf(keyword)
         }
-        // 展示用的关键词排除本章识别到的全部人名，不只是进了人物栏的前 6 位
+        // 展示用的关键词排除本章识别到的全部人名，不只是进了人物栏的前 6 位；
+        // 书级人名库里的名字也不进关键词——人物栏没位置放的人，读者仍会当人名看
         val keywords = rawKeywords
             .map { it.word }
             .filter { word -> scan.names.none { it.contains(word) || word.contains(it) } }
+            .filter { word -> knownNames.none { name -> name.length >= 2 && word.contains(name) } }
+            .filter { word -> bookNames.none { name -> name.length >= 2 && word.contains(name) } }
+            .filter { word -> word.length < 3 || !hasPhraseHead(word) }
+            // 族称（王家众人、家长会成员）既不是人名也不该占关键词位；与人物识别共用同一判定
+            .filter { word -> !SummaryLexicon.isFamilyCollective(word) }
 
-        val target = minOf(maxPoints, maxOf(3, charCount / 350))
+        // 350 是「非空白字符」时的除数；改成按汉字计后同比例收窄，保持每章要点数与之前相当
+        val target = minOf(maxPoints, maxOf(3, charCount / 300))
         val picked = SentenceScorer.choose(sentences, weights, people, target)
 
         var oneLine = picked.oneLine
@@ -90,6 +115,7 @@ object ChapterSummarizer {
             keywords = keywords,
             charCount = charCount,
             solidNames = scan.solid,
+            looseNames = scan.loose,
         )
     }
 
@@ -106,4 +132,19 @@ object ChapterSummarizer {
     /** 词频 × 长度：长词更可能是实体 */
     private fun weightOf(keyword: KeywordExtractor.Keyword): Double =
         (1.0 + Math.log(keyword.count.toDouble())) * (1.0 + 0.2 * (keyword.word.length - 2))
+
+    /**
+     * 前半截是虚词/泛称/动作短语的词多半是碎片：`手中长剑` `直接倒飞出` `进入潜龙棺`。
+     *
+     * 只看前两个字：这些词做词首时基本是状语或动宾短语，不是实体名。
+     */
+    private fun hasPhraseHead(word: String): Boolean {
+        val head = word.take(2)
+        return SummaryLexicon.stopWords.contains(head) ||
+            SummaryLexicon.genericWords.contains(head) ||
+            SummaryLexicon.roleWords.contains(head) ||
+            SummaryLexicon.peopleRoles.contains(head) ||
+            SummaryLexicon.phraseNoise.contains(head) ||
+            SummaryLexicon.abbNoise.contains(word)
+    }
 }

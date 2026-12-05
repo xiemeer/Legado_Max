@@ -12,11 +12,11 @@ object KeywordExtractor {
 
     /** 常做词首的虚词/动词，出现在开头基本不是关键词 */
     private const val BAD_START =
-        "的了着地得是在和与也都就又很更不没我你他她它们个这那么呢吧啊呀哦嗯把被给对向从到说看想知晓便却才只还再太最" +
+        "的了着地得是在和与也都就又很更不没我你他她它们个这那么呢吧啊呀哦嗯把被给对向从到说看想知晓便却才只还再太最些之" +
             "刻即顿后前中内外旁边间底顶侧端处上下里起有又才便却竟仍刚一然忽猛立马连急赶终依犹似仿好越难远张条块枚份位只根支把"
 
     /** 常做词尾的量词/方位词/时间词 */
-    private const val BAD_END = "刻即顿边上里中外内前后旁边间处底顶侧端上下天年月日次步个两"
+    private const val BAD_END = "刻即顿边上里中外内前后旁边间处底顶侧端上下天年月日次步个两之"
 
     private val cjkRun = Regex("[\\u4e00-\\u9fa5]{2,}")
     private val numericOnly = Regex("^[零一二三四五六七八九十百千万亿两0-9]+$")
@@ -55,12 +55,12 @@ object KeywordExtractor {
     fun pick(grams: Map<String, Int>, charCount: Int, limit: Int): List<Keyword> {
         val need = maxOf(2, Math.round(charCount / 1500f))
         val candidates = ArrayList<Keyword>(grams.size / 8)
+        // 词表之外的另一份候选：只过结构过滤，用来判「碎片」。
+        // 「恭喜宿主」被泛词表挡掉后，它的截断「喜宿主」就没人比对了，只能靠这份兜住。
+        val structural = ArrayList<Keyword>(grams.size / 8)
         for ((word, count) in grams) {
             if (word.length !in MIN_GRAM..MAX_GRAM) continue
             if (count < need) continue
-            if (SummaryLexicon.stopWords.contains(word)) continue
-            if (SummaryLexicon.badNames.contains(word)) continue
-            if (SummaryLexicon.phraseNoise.contains(word)) continue
             if (word.any { SummaryLexicon.funcs.contains(it) }) continue
             if (BAD_START.indexOf(word.first()) >= 0) continue
             if (BAD_END.indexOf(word.last()) >= 0) continue
@@ -68,16 +68,34 @@ object KeywordExtractor {
             if (nonCjk.containsMatchIn(word)) continue
             // 「突突」「轰轰轰」这类拟声叠词没有信息量
             if (word.length <= 3 && word.all { it == word.first() }) continue
-            candidates.add(Keyword(word, count))
+            val keyword = Keyword(word, count)
+            structural.add(keyword)
+            if (SummaryLexicon.stopWords.contains(word)) continue
+            if (SummaryLexicon.badNames.contains(word)) continue
+            if (SummaryLexicon.phraseNoise.contains(word)) continue
+            // 泛称与角色词（弟子/修士/强者/师父…）在人物栏已被挡住，关键词这边同样不该出现
+            if (SummaryLexicon.roleWords.contains(word)) continue
+            if (SummaryLexicon.peopleRoles.contains(word)) continue
+            if (SummaryLexicon.genericWords.contains(word)) continue
+            if (SummaryLexicon.abbNoise.contains(word)) continue
+            // 「四品祭酒道」这类等级碎片：数字 + 品/阶/级 开头的都不是实体
+            if (SummaryLexicon.rankPrefix.containsMatchIn(word)) continue
+            candidates.add(keyword)
         }
         candidates.sortByDescending { score(it) }
+        structural.sortByDescending { score(it) }
 
         val head = if (candidates.size > HEAD_SIZE) {
             ArrayList(candidates.subList(0, HEAD_SIZE))
         } else {
             candidates
         }
-        val fragments = findFragments(head)
+        val structuralHead = if (structural.size > HEAD_SIZE) {
+            ArrayList(structural.subList(0, HEAD_SIZE))
+        } else {
+            structural
+        }
+        val fragments = findFragments(structuralHead)
 
         val picked = ArrayList<Keyword>(limit * 4)
         for (candidate in head) {

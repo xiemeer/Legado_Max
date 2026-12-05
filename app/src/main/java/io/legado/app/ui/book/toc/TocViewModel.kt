@@ -281,6 +281,8 @@ class TocViewModel(application: Application) : BaseViewModel(application) {
                     // 已入库的人物名先作为先验，重新生成部分章节时也能认出跨章主角；
                     // 生成过程中再逐章累积，越往后的人物识别越稳。
                     val knownNames = HashSet<String>(64)
+                    // 书级人名表只用来把「这是个人名」的词挡在关键词之外，不参与人物识别
+                    val bookNames = HashSet<String>(256)
                     runCatching {
                         // 旧版本写入的人名里混着「发男子」「连连」这类截断词，
                         // 只让硬人名或全书出现十次以上的名字进入先验
@@ -291,6 +293,9 @@ class TocViewModel(application: Application) : BaseViewModel(application) {
                             }
                         }
                         freq.forEach { (name, count) ->
+                            // 出现过两次以上就当它是人名：漏排一个会在关键词里看着突兀，
+                            // 误排一个最多只是少一个关键词，代价不对称
+                            if (count >= 2) bookNames.add(name)
                             if (count >= SEED_MIN_CHAPTERS || CharacterExtractor.isSolidName(name)) {
                                 knownNames.add(name)
                             }
@@ -326,7 +331,7 @@ class TocViewModel(application: Application) : BaseViewModel(application) {
                         try {
                             if (!isReadable(chapter)) continue
                             val body = readBody(chapter) ?: continue
-                            if (body.count { !it.isWhitespace() } < ChapterSummarizer.MIN_BODY_CHARS) continue
+                            if (body.count { it in '\u4e00'..'\u9fa5' } < ChapterSummarizer.MIN_BODY_CHARS) continue
                             ChapterSummarizer.collectNames(body, knownNames)
                             seeded++
                         } catch (e: Exception) {
@@ -366,16 +371,22 @@ class TocViewModel(application: Application) : BaseViewModel(application) {
                                 )
                             } else {
                                 val cleaned = readBody(chapter)
-                                val charCount = cleaned?.count { !it.isWhitespace() } ?: 0
+                                val charCount = cleaned?.count { it in '\u4e00'..'\u9fa5' } ?: 0
                                 if (cleaned == null || charCount < ChapterSummarizer.MIN_BODY_CHARS) {
                                     progress = progress.copy(
                                         skippedEmpty = progress.skippedEmpty + 1
                                     )
                                 } else {
-                                    val result = ChapterSummarizer.summarize(cleaned, knownNames = knownNames)
+                                    val result = ChapterSummarizer.summarize(
+                                        cleaned,
+                                        knownNames = knownNames,
+                                        bookNames = bookNames,
+                                    )
                                     if (result.solidNames.isNotEmpty()) {
                                         CharacterExtractor.mergeNames(knownNames, result.solidNames)
                                     }
+                                    bookNames.addAll(result.people)
+                                    bookNames.addAll(result.looseNames)
                                     batch.add(
                                         ChapterSummary(
                                             bookUrl = book.bookUrl,
