@@ -6,7 +6,7 @@ on:
 jobs:
   prepare:
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     outputs:
       version: ${{ steps.set-ver.outputs.version }}
       gitee: ${{ steps.check.outputs.gitee }}
@@ -93,7 +93,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: 阅读双包版 ${{ needs.prepare.outputs.version }}
-          tag_name: ${{ needs.prepare.outputs.version }}
+          tag_name: v${{ needs.prepare.outputs.version }}
           body: |
             ## 自动打包：两个版本共存
             
@@ -124,12 +124,13 @@ jobs:
           GITEE_USER: "GEd520"
           GITEE_REPO: "legados"
           VERSION: ${{ needs.prepare.outputs.version }}
+          BRANCH: ${{ github.ref_name }}
         run: |
           sudo apt-get update && sudo apt-get install -y jq curl
           API_BASE="https://gitee.com/api/v5/repos/$GITEE_USER/$GITEE_REPO"
           AUTH_HEADER="Authorization: token $GITEE_TOKEN"
           
-          TAG_NAME="$VERSION"
+          TAG_NAME="v$VERSION"
           RELEASE_NAME="阅读双包版 $VERSION"
           BODY="## 自动打包：两个版本共存\n\n- 📱 阅读A·Max\n- 📱 阅读·Max\n- 📱 阅读·兼容版\n\n三个版本可以同时安装，互不冲突。"
           
@@ -142,7 +143,7 @@ jobs:
                 "tag_name": "'"$TAG_NAME"'",
                 "name": "'"$RELEASE_NAME"'",
                 "body": "'"$BODY"'",
-                "target_commitish": "main",
+                "target_commitish": "'"$BRANCH"'",
                 "prerelease": false
               }' \
               "$API_BASE/releases")

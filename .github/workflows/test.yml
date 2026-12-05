@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - master
     paths:
       - '**'
       # - '!**/assets/**'
@@ -15,7 +16,7 @@ on:
       - '**/modules/web/**'
   workflow_run:
     workflows: [Build Web]
-    branches: [main]
+    branches: [main, master]
     types:
       - completed
   workflow_dispatch:
@@ -68,7 +69,9 @@ jobs:
         env:
           COMMIT_MSG: ${{ github.event.head_commit.message }}
         run: |
-          git fetch --unshallow --depth=20 origin main 2>/dev/null || git fetch --depth=20 origin main 2>/dev/null || true
+          # 发版分支可能是 main 也可能是 master，按当前 ref 取历史；取不到再退回默认分支
+          BRANCH="${GITHUB_REF_NAME:-main}"
+          git fetch --unshallow --depth=20 origin "$BRANCH" 2>/dev/null || git fetch --depth=20 origin "$BRANCH" 2>/dev/null || true
           UPDATED_CONTENT=""
           IS_MERGE_PR=false
           if [[ -n "$COMMIT_MSG" ]]; then
@@ -295,7 +298,7 @@ jobs:
 
   prerelease:
     needs: [ prepare, build ]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
@@ -335,7 +338,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           name: legado_app_${{ env.VERSION }}
-          tag_name: ${{ env.VERSION }}
+          tag_name: v${{ env.VERSION }}
           body: |
             ⚠️ **每次安装前请备份！**
             ### 更新内容
@@ -497,7 +500,7 @@ jobs:
 
           # 根据条件设置标签和发布类型
           if [ "$UPDATE_UPDATED" = "yes" ]; then
-            TAG_NAME="$VERSION"
+            TAG_NAME="v$VERSION"
             PRERELEASE="false"
             RELEASE_NAME="legado_app_$VERSION"
             echo "🚀 发布正式版: $TAG_NAME"
@@ -519,7 +522,7 @@ jobs:
           PAYLOAD=$(jq -n \
             --arg tag_name "$TAG_NAME" \
             --arg name "$RELEASE_NAME" \
-            --arg target_commitish "main" \
+            --arg target_commitish "${{ github.ref_name }}" \
             --argjson prerelease "$PRERELEASE" \
             "{
               tag_name: \$tag_name,

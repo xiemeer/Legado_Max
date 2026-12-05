@@ -39,5 +39,7 @@ CI 里用到的检查工具分散在各 workflow 中，这里集中登记，方�
 ## 使用注意
 
 - workflow 文件以推送分支为准，本地改动后推到对应分支才会触发。
+- **发版分支**：`main` 与 `master` 两条线都会触发 `test.yml` 构建并发 Release。`updateLog.md` 当日有改动的推送发正式版（tag `v3.26.xxxx`），否则发 `beta-3.26.xxxx` 预发布；两者的 Release 资产都指向推送所在分支（`target_commitish` 取 `github.ref_name`，不再写死 `main`）。
+- `lint.yaml` 的 `branches-ignore` 只列了 `main`，即 `master` 的 push 也会跑一遍快速 lint（PR 到 master 同样会跑）；`test.yml` 自身不含 lint。
 - 涉及签名密钥的关键文件在 workflows 目录内，发布相关改动要核对 `release.yml` 与密钥引用。
 - 新加 workflow 后在本表登记，保持索引与实际文件一致（与 project-rules 维护约定一致）。
