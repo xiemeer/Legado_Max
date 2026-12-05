@@ -53,12 +53,41 @@ jobs:
 
       - name: Check Commit Messages
         # 校验本次提交是否符合 Conventional Commits（本地 commit-msg 钩子的 CI 兜底）
+        # 基线按事件选：push 用本次推送的 before，PR 用目标分支。
+        # 不能固定用 origin/main——远端 main 与 master 是两条不相干的历史，
+        # 拿它当基线会把整条分支的历史提交都校验一遍，导致 master 上永远红。
         run: |
-          if git rev-parse --verify origin/main >/dev/null 2>&1; then
-            npx --no -- commitlint --from origin/main --to HEAD
-          else
-            echo "origin/main 不存在，跳过 commitlint 校验"
+          BASE=""
+          if [ "${{ github.event_name }}" = "push" ]; then
+            BEFORE="${{ github.event.before }}"
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
+              && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              BASE="$BEFORE"
+            fi
           fi
+          if [ -z "$BASE" ]; then
+            for cand in "origin/${{ github.base_ref }}" "origin/${GITHUB_REF_NAME}"; do
+              case "$cand" in
+                origin/) continue ;;
+              esac
+              # 只有确实是 HEAD 的祖先才可比，避免跨历史把全部提交都算进来
+              if git rev-parse --verify "$cand" >/dev/null 2>&1 \
+                && git merge-base --is-ancestor "$cand" HEAD 2>/dev/null; then
+                BASE="$cand"
+                break
+              fi
+            done
+          fi
+          if [ -z "$BASE" ]; then
+            if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              BASE="HEAD~1"
+            else
+              echo "只有一个提交且无可比基线，跳过 commitlint 校验"
+              exit 0
+            fi
+          fi
+          echo "commitlint 校验范围：$BASE..HEAD（$(git rev-list --count "$BASE..HEAD") 个提交）"
+          npx --no -- commitlint --from "$BASE" --to HEAD
 
       - name: Run Compile Check
         run: |
