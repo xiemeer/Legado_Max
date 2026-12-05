@@ -109,7 +109,7 @@ class CacheManageViewModel(
     /** 当前分类未过滤的全量列表，搜索只在内存里筛它 */
     private var allItems: List<CacheBookItem> = emptyList()
 
-    /** 搜索当前分类的书（书名/作者/书源） */
+    /** 搜索当前分类的书（书名/作者/书源名/书源地址），见 [CacheBookItem.matchesKey] */
     fun setSearchKey(key: String) {
         if (_uiState.value.searchKey == key) return
         _uiState.update { it.copy(searchKey = key) }

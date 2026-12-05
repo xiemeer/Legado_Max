@@ -2224,6 +2224,9 @@
     <string name="cache_manage_chapter_load_failed">讀取章節失敗：%1$s</string>
     <string name="cache_manage_no_cache">沒有可上傳的快取</string>
     <string name="cache_manage_use_cache_failed">找不到這本書的快取清單，無法把它加回書架</string>
+    <string name="cache_manage_search_hint">搜尋書名 / 作者 / 書源</string>
+    <string name="cache_manage_upload_all_count">上傳全部 (%1$d)</string>
+    <string name="cache_manage_delete_all_count">刪除全部 (%1$d)</string>
     <string name="cache_manage_search_empty">沒有符合的書籍</string>
     <string name="cache_manage_pack_failed">封裝快取失敗</string>
     <string name="cache_manage_batch_empty">沒有可操作的快取</string>

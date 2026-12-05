@@ -218,7 +218,7 @@ fun CacheManageScreen(
                     )
                 }
                 if (!showStats) {
-                    //搜索当前分类的书籍：命中条件是书名/作者/书源
+                    //搜索当前分类的书籍：命中条件是书名/作者/书源名/书源地址
                     IconButton(
                         onClick = { cacheViewModel.switchSearching(!state.searching) }
                     ) {
@@ -262,8 +262,11 @@ fun CacheManageScreen(
         },
         bottomBar = {
             if (!showStats) {
+                // 与批量栏同门槛：明细还没算完时 cachedCount 还是 0，按钮上不该显示 0 本
+                val actionableCount = state.items.count { it.cachedCount > 0 }
                 CacheBatchBar(
-                    enabled = state.items.any { it.cachedCount > 0 } && !state.working,
+                    enabled = actionableCount > 0 && !state.working,
+                    count = actionableCount,
                     onUploadAll = cacheViewModel::uploadAllCaches,
                     onDeleteAll = cacheViewModel::requestDeleteAll
                 )
@@ -309,7 +312,8 @@ fun CacheManageScreen(
                 AppSearchBar(
                     query = state.searchKey,
                     onQueryChange = cacheViewModel::setSearchKey,
-                    hint = stringResource(R.string.action_search)
+                    // 提示里写明能搜书源：按源统一清理缓存时，用户不一定会想到这一栏也认书源
+                    hint = stringResource(R.string.cache_manage_search_hint)
                 )
             }
             if (showStats) {

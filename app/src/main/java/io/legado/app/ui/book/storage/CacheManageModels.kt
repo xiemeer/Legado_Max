@@ -109,12 +109,16 @@ fun interface CacheTaskStarter {
 }
 
 /**
- * 书是否命中列表的搜索关键字（书名 / 作者 / 书源，忽略大小写）
+ * 书是否命中列表的搜索关键字（书名 / 作者 / 书源名 / 书源地址，忽略大小写）
+ *
+ * 书源名是书源自己的名字（如「阅读助手（优+）」），书源地址是它的域名（如 `api-bc.wtzw.com`）。
+ * 两者都算：同一个源的书往往要一起清理缓存，但用户记的可能是名字，也可能是网址。
  */
 internal fun CacheBookItem.matchesKey(key: String): Boolean {
     return book.name.contains(key, true) ||
         book.author.contains(key, true) ||
-        book.originName.contains(key, true)
+        book.originName.contains(key, true) ||
+        book.origin.contains(key, true)
 }
 
 /** 章节按标题命中搜索关键字；空关键字视为全部命中 */

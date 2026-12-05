@@ -22,11 +22,14 @@ import io.legado.app.ui.widget.components.navigationBarBottomInset
 /**
  * 缓存列表底部的批量操作栏（上传全部 / 删除全部）
  *
- * 底部要在导航条之上；两项等宽平分
+ * 底部要在导航条之上；两项等宽平分。
+ * 按钮上带实际处理的本数：搜索筛出同一个源的书之后，"全部"范围会被误解成全库，
+ * 有数字才能确认这次只动看得见的这几本。
  */
 @Composable
 fun CacheBatchBar(
     enabled: Boolean,
+    count: Int,
     onUploadAll: () -> Unit,
     onDeleteAll: () -> Unit
 ) {
@@ -40,14 +43,22 @@ fun CacheBatchBar(
             )
     ) {
         BatchActionButton(
-            text = stringResource(R.string.cache_manage_upload_all),
+            text = if (count > 0) {
+                stringResource(R.string.cache_manage_upload_all_count, count)
+            } else {
+                stringResource(R.string.cache_manage_upload_all)
+            },
             onClick = onUploadAll,
             enabled = enabled,
             modifier = Modifier.weight(1f)
         )
         Spacer(Modifier.width(AppDimens.manageActionSpacing))
         BatchActionButton(
-            text = stringResource(R.string.cache_manage_delete_all),
+            text = if (count > 0) {
+                stringResource(R.string.cache_manage_delete_all_count, count)
+            } else {
+                stringResource(R.string.cache_manage_delete_all)
+            },
             onClick = onDeleteAll,
             enabled = enabled,
             modifier = Modifier.weight(1f)

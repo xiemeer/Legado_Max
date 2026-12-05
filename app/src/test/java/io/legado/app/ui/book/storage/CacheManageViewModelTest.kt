@@ -20,16 +20,30 @@ class CacheManageViewModelTest {
         name: String = "",
         author: String = "",
         originName: String = "",
-        bookUrl: String = "https://test.local/book"
-    ) = Book(bookUrl = bookUrl, name = name, author = author, originName = originName)
+        bookUrl: String = "https://test.local/book",
+        origin: String = ""
+    ) = Book(
+        bookUrl = bookUrl,
+        name = name,
+        author = author,
+        originName = originName,
+        origin = origin
+    )
 
     private fun item(
         name: String = "",
         author: String = "",
         originName: String = "",
-        bookUrl: String = "https://test.local/book"
+        bookUrl: String = "https://test.local/book",
+        origin: String = ""
     ) = CacheBookItem(
-        book = book(name, author, originName, bookUrl),
+        book = book(
+            name = name,
+            author = author,
+            originName = originName,
+            bookUrl = bookUrl,
+            origin = origin
+        ),
         mode = CacheManageMode.BOOK,
         cachedCount = 0,
         totalChapterCount = 0
@@ -38,13 +52,21 @@ class CacheManageViewModelTest {
     @Test
     fun `列表搜索命中书名作者与书源且忽略大小写`() {
         val items = listOf(
-            item(name = "斗破苍穹", author = "天蚕土豆", originName = "书源甲"),
+            item(
+                name = "斗破苍穹",
+                author = "天蚕土豆",
+                originName = "阅读助手（优+）",
+                origin = "https://api-bc.wtzw.com"
+            ),
             item(name = "Big Novel", author = "someone", originName = "source b")
         )
 
         assertEquals(listOf("斗破苍穹"), items.filter { it.matchesKey("斗破") }.map { it.book.name })
         assertEquals(listOf("斗破苍穹"), items.filter { it.matchesKey("天蚕") }.map { it.book.name })
-        assertEquals(listOf("斗破苍穹"), items.filter { it.matchesKey("书源甲") }.map { it.book.name })
+        assertEquals(listOf("斗破苍穹"), items.filter { it.matchesKey("阅读助手") }.map { it.book.name })
+        //书源地址也认：同一个源的书要一起清理缓存，记的可能只是域名
+        assertEquals(listOf("斗破苍穹"), items.filter { it.matchesKey("wtzw") }.map { it.book.name })
+        assertEquals(listOf("斗破苍穹"), items.filter { it.matchesKey("API-BC") }.map { it.book.name })
         //忽略大小写
         assertEquals(listOf("Big Novel"), items.filter { it.matchesKey("big novel") }.map { it.book.name })
         assertEquals(listOf("Big Novel"), items.filter { it.matchesKey("SOURCE") }.map { it.book.name })

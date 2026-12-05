@@ -2736,6 +2736,9 @@
     <string name="cache_manage_chapter_load_failed">读取章节失败：%1$s</string>
     <string name="cache_manage_no_cache">没有可上传的缓存</string>
     <string name="cache_manage_use_cache_failed">找不到这本书的缓存清单，无法把它加回书架</string>
+    <string name="cache_manage_search_hint">搜索书名 / 作者 / 书源</string>
+    <string name="cache_manage_upload_all_count">上传全部 (%1$d)</string>
+    <string name="cache_manage_delete_all_count">删除全部 (%1$d)</string>
     <string name="cache_manage_search_empty">没有匹配的书籍</string>
     <string name="cache_manage_pack_failed">打包缓存失败</string>
     <string name="cache_manage_batch_empty">没有可操作的缓存</string>
