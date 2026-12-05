@@ -79,26 +79,35 @@ jobs:
             fi
           fi
 
-          CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD 2>/dev/null)
-          UPDATE_LOG_CHANGED=$(echo "$CHANGED_FILES" | grep -q "app/src/main/assets/updateLog.md" && echo "yes" || echo "no")
+          # 一次推送可能包含多个提交，日志不一定在最后一个里：
+          # 优先用 push 的 before..HEAD 范围，取不到（浅克隆/首次推送）再退回 HEAD~1
+          CHANGED_FILES=""
+          if [ -n "${{ github.event.before }}" ] && [ "${{ github.event.before }}" != "0000000000000000000000000000000000000000" ]; then
+            CHANGED_FILES=$(git diff --name-only "${{ github.event.before }}" HEAD 2>/dev/null)
+          fi
+          if [ -z "$CHANGED_FILES" ]; then
+            CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD 2>/dev/null)
+          fi
+          UPDATE_LOG_PATH="app/src/main/assets/web/help/md/updateLog.md"
+          UPDATE_LOG_CHANGED=$(echo "$CHANGED_FILES" | grep -q "$UPDATE_LOG_PATH" && echo "yes" || echo "no")
           CRONET_JSON_CHANGED=$(echo "$CHANGED_FILES" | grep -q "app/src/main/assets/cronet.json" && echo "yes" || echo "no")
 
           echo "DEBUG: CHANGED_FILES=$CHANGED_FILES"
 
           if [ "$UPDATE_LOG_CHANGED" = "yes" ] && [ "$CRONET_JSON_CHANGED" = "no" ]; then
             echo "updated=yes" >> $GITHUB_OUTPUT
-            if [ -f "app/src/main/assets/updateLog.md" ]; then
+            if [ -f "$UPDATE_LOG_PATH" ]; then
+              # 日志有两种日期标题：新格式「### 2026-12-05」与旧格式「**2026/9/11**」。
+              # 取第一段日期内容：遇到下一个日期标题就停，不再按空行截断（新格式标题后紧跟空行）。
               UPDATED_CONTENT=$(awk '
-              /^\*\*20/ && !found {
+              /^### 20/ || /^\*\*20/ {
+                if (found) exit
                 found=1
               }
-              found {
-                if (NF == 0) exit
-                print
-              }
-              ' app/src/main/assets/updateLog.md)
+              found { print }
+              ' "$UPDATE_LOG_PATH")
               if [ -z "$UPDATED_CONTENT" ]; then
-                UPDATED_CONTENT=$(head -n 10 app/src/main/assets/updateLog.md)
+                UPDATED_CONTENT=$(head -n 10 "$UPDATE_LOG_PATH")
               fi
             fi
             echo "DEBUG: UPDATED_CONTENT (from updateLog.md)="
