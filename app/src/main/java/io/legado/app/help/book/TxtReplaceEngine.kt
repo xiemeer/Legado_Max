@@ -289,7 +289,19 @@ object TxtReplaceEngine {
         return sb.toString()
     }
 
+    /** 命名分组取值是 Java 7 的 API，Android 上要到 API 26 才有；低版本优雅降级为空串 */
+    private val supportsNamedGroup: Boolean by lazy {
+        try {
+            Matcher::class.java.getMethod("group", String::class.java)
+            true
+        } catch (e: NoSuchMethodException) {
+            false
+        }
+    }
+
+    @Suppress("NewApi")
     private fun group(matcher: Matcher, name: String): String {
+        if (!supportsNamedGroup) return ""
         return try {
             matcher.group(name) ?: ""
         } catch (e: IllegalArgumentException) {

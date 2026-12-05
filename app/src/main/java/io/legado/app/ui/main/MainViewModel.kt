@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
+import java.util.Collections
 import java.util.LinkedList
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -58,7 +59,10 @@ class MainViewModel(application: Application) : BaseViewModel(application) {
     private val eventListenerSource = ConcurrentHashMap<BookSource, Boolean>()
     private val sourceSemaphores = ConcurrentHashMap<String, Semaphore>()
     // 分组刷新 / 下拉刷新需要顺带更新简介，按 bookUrl 打标记，由 updateToc 消费
-    private val introRefreshBooks = ConcurrentHashMap.newKeySet<String>()
+    // 用 newSetFromMap 而非 ConcurrentHashMap.newKeySet：后者的 clear() 在 API 24 才可用，
+    // minSdk 23 上会崩（lint NewApi）
+    private val introRefreshBooks: MutableSet<String> =
+        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     val onUpBooksLiveData = MutableLiveData<Int>()
     private var upTocJob: Job? = null
     private var cacheBookJob: Job? = null
