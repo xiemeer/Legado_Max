@@ -24,6 +24,7 @@ import io.legado.app.help.book.isLocal
 import io.legado.app.lib.theme.bottomBackground
 import io.legado.app.lib.theme.getPrimaryTextColor
 import io.legado.app.lib.theme.primaryTextColor
+import io.legado.app.ui.book.read.ContentEditDialog
 import io.legado.app.ui.widget.recycler.UpLinearLayoutManager
 import io.legado.app.ui.widget.recycler.VerticalDivider
 import io.legado.app.utils.ColorUtils
@@ -35,6 +36,7 @@ import io.legado.app.utils.postEvent
 import io.legado.app.utils.showSoftInput
 import io.legado.app.utils.viewbindingdelegate.viewBinding
 import io.legado.app.utils.visible
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -257,6 +259,45 @@ class SearchContentActivity :
         searchData.putExtra("index", index)
         setResult(RESULT_OK, searchData)
         finish()
+    }
+
+    /** 长按结果项：直接编辑该章正文，改完重搜这一章刷新结果 */
+    override fun editChapterContent(searchResult: SearchResult) {
+        val bookUrl = viewModel.bookUrl
+        if (bookUrl.isBlank()) return
+        ContentEditDialog.newInstance(
+            bookUrl = bookUrl,
+            chapterIndex = searchResult.chapterIndex,
+            chapterTitle = searchResult.chapterTitle,
+            scrollPos = searchResult.queryIndexInChapter
+        ).apply {
+            onContentSaved = { chapterIndex -> refreshChapterResults(chapterIndex) }
+        }.show(supportFragmentManager, "contentEdit")
+    }
+
+    /**
+     * 重新搜索被编辑的那一章，并把结果原位替换掉。
+     * 命中位置、条数都可能变（改掉关键词后可能一条不剩），所以整章重算而不是就地改文字。
+     */
+    private fun refreshChapterResults(chapterIndex: Int) {
+        val query = viewModel.lastQuery
+        if (query.isBlank() || viewModel.book == null) return
+        val oldList = viewModel.searchResultList.toList()
+        val firstIndex = oldList.indexOfFirst { it.chapterIndex == chapterIndex }
+        lifecycleScope.launch(IO) {
+            val chapter = appDb.bookChapterDao.getChapter(viewModel.bookUrl, chapterIndex)
+                ?: return@launch
+            val newResults = kotlin.runCatching { viewModel.searchChapter(query, chapter) }
+                .getOrNull() ?: return@launch
+            withContext(Dispatchers.Main) {
+                val updated = oldList.filterNot { it.chapterIndex == chapterIndex }.toMutableList()
+                val insertAt = if (firstIndex < 0) updated.size else firstIndex.coerceAtMost(updated.size)
+                updated.addAll(insertAt, newResults)
+                viewModel.searchResultList.clear()
+                viewModel.searchResultList.addAll(updated)
+                adapter.setItems(updated)
+            }
+        }
     }
 
     override fun durChapterIndex(): Int {

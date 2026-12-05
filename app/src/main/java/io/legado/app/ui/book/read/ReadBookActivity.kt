@@ -1085,6 +1085,12 @@ class ReadBookActivity :
                 return true
             }
 
+            // 长按正文直接编辑当前章，省掉「菜单 → 更多 → 编辑内容」两步；与阅读菜单里的是同一个对话框
+            R.id.menu_edit_content_text -> {
+                showDialogFragment(ContentEditDialog())
+                return true
+            }
+
             R.id.menu_web_search -> {
                 binding.webSearchPanel.open(selectedText)
                 return true

@@ -58,6 +58,7 @@ object TextMenuConfig {
      */
     val ALL_MENU_ITEMS = listOf(
         MenuItemInfo("menu_replace", R.id.menu_replace, R.string.replace),
+        MenuItemInfo("menu_edit_content_text", R.id.menu_edit_content_text, R.string.edit_content),
         MenuItemInfo("menu_copy", R.id.menu_copy, android.R.string.copy),
         MenuItemInfo("menu_bookmark", R.id.menu_bookmark, R.string.bookmark),
         MenuItemInfo("menu_aloud", R.id.menu_aloud, R.string.read_aloud),

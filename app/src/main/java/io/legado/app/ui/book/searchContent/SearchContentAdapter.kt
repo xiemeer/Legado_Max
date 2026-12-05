@@ -42,10 +42,18 @@ class SearchContentAdapter(context: Context, val callback: Callback) :
                 if (it.query.isNotBlank()) callback.openSearchResult(it, holder.layoutPosition)
             }
         }
+        // 长按直接编辑命中章节的正文，改完由页面重搜该章刷新
+        holder.itemView.setOnLongClickListener {
+            val item = getItem(holder.layoutPosition) ?: return@setOnLongClickListener false
+            if (item.query.isBlank()) return@setOnLongClickListener false
+            callback.editChapterContent(item)
+            true
+        }
     }
 
     interface Callback {
         fun openSearchResult(searchResult: SearchResult, index: Int)
+        fun editChapterContent(searchResult: SearchResult)
         fun durChapterIndex(): Int
     }
 }
