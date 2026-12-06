@@ -1,6 +1,7 @@
 package io.legado.app.service
 
 import android.app.PendingIntent
+import android.content.Intent
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import io.legado.app.R
@@ -75,6 +76,10 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
             textToSpeech?.let {
                 it.setOnUtteranceProgressListener(ttsUtteranceListener)
                 ttsInitFinish = true
+                // TTS 连接建立后再补设一次语速：
+                // 重建 TTS（clearTTS→initTts）时若在连上之前设置的 speechRate 会被丢弃，
+                // 语速会回落成引擎默认的常速。
+                applySpeechRate()
                 play()
             }
         } else {
@@ -157,14 +162,44 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
      */
     override fun upSpeechRate(reset: Boolean) {
         if (AppConfig.ttsFlowSys) {
+            // 跟随系统：把语速交回系统，引擎那边也要清掉覆盖值
+            sendRateToEngine(0)
             if (reset) {
                 clearTTS()
                 initTts()
             }
         } else {
-            val speechRate = (AppConfig.ttsSpeechRate + 5) / 10f
-            textToSpeech?.setSpeechRate(speechRate)
+            applySpeechRate()
         }
+    }
+
+    /**
+     * 把当前语速同步给 TTS 引擎。
+     * 框架收到的是百分比（100 = 常速），这里传的是倍数，由框架换算。
+     */
+    private fun applySpeechRate() {
+        if (AppConfig.ttsFlowSys) {
+            sendRateToEngine(0)
+            return
+        }
+        val percent = (AppConfig.ttsSpeechRate + 5) * 10
+        sendRateToEngine(percent)
+        val speechRate = (AppConfig.ttsSpeechRate + 5) / 10f
+        textToSpeech?.setSpeechRate(speechRate)
+    }
+
+    /**
+     * 直接把语速告诉 readify 引擎（百分比，100 = 常速，0 = 交回系统语速）。
+     *
+     * 框架的 setSpeechRate 通道不稳：TTS 实例重建后，新语速经常传不到引擎，
+     * 引擎收到的仍是常速，表现为「改了语速但听着没变」。这里用广播走一条稳定的旁路。
+     */
+    private fun sendRateToEngine(ratePercent: Int) {
+        sendBroadcast(
+            Intent(ACTION_SET_RATE)
+                .setPackage(ENGINE_PACKAGE)
+                .putExtra(EXTRA_RATE, ratePercent)
+        )
     }
 
     /**
@@ -261,6 +296,17 @@ class TTSReadAloudService : BaseReadAloudService(), TextToSpeech.OnInitListener 
 
     override fun aloudServicePendingIntent(actionStr: String): PendingIntent? {
         return servicePendingIntent<TTSReadAloudService>(actionStr)
+    }
+
+    companion object {
+        /** readify TTS 引擎的包名 */
+        private const val ENGINE_PACKAGE = "io.readify.tts"
+
+        /** 引擎接收语速的广播 action */
+        private const val ACTION_SET_RATE = "io.readify.tts.action.SET_RATE"
+
+        /** 语速 extra，单位百分比（100 = 常速） */
+        private const val EXTRA_RATE = "rate"
     }
 
 }

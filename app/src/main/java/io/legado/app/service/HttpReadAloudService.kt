@@ -92,6 +92,7 @@ class HttpReadAloudService : BaseReadAloudService(),
     private val loadErrorHandlingPolicy by lazy {
         CustomLoadErrorHandlingPolicy()
     }
+    @Volatile
     private var speechRate: Int = AppConfig.speechRatePlay + 5
 
     /**
@@ -525,18 +526,18 @@ class HttpReadAloudService : BaseReadAloudService(),
     }
 
     /**
-     * 更新朗读速度
+     * 更新朗读速度 —— 句中实时生效，不打断当前播放。
+     *
+     * 在线朗读的音频由 ExoPlayer 用 Sonic 做变速不变调，setPlaybackSpeed 对正在播放的
+     * 音频立即生效（官方文档保证）。原实现在这里 cancel 下载 + stop + 重下整句，
+     * 等于把当前句掐掉从头再念，和 Readify 网页的滑块体验不一致。
+     *
+     * 注意 speechRate 仍要更新：它参与后续新句的缓存文件名（md5SpeakFileName），
+     * 这样改完语速后接下来的句子才会用新的 key；但已经在播/在下的句子不受影响。
      */
     override fun upSpeechRate(reset: Boolean) {
-        downloadTask?.cancel()
-        exoPlayer.stop()
         speechRate = AppConfig.speechRatePlay + 5
         exoPlayer.setPlaybackSpeed(playSpeedOf(speechRate))
-        if (AppConfig.streamReadAloudAudio) {
-            downloadAndPlayAudiosStream()
-        } else {
-            downloadAndPlayAudios()
-        }
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {

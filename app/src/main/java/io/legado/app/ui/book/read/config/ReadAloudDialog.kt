@@ -275,11 +275,11 @@ class ReadAloudDialog : BaseDialogFragment(R.layout.dialog_read_aloud),
     }
 
     private fun upTtsSpeechRate() {
+        // 只把新语速推给朗读服务，不再 pause/resume：
+        // pause 会 tts.stop() 掐掉当前句，resume 会重建朗读列表从头念。
+        // 系统 TTS 框架的 setSpeechRate 只影响下一句，当前句念完自然切新语速，
+        // 体验上「不重念」比「立刻变」更重要。
         ReadAloud.upTtsSpeechRate(requireContext())
-        if (!BaseReadAloudService.pause) {
-            ReadAloud.pause(requireContext())
-            ReadAloud.resume(requireContext())
-        }
     }
 
     private fun showTimeTimerDialog() {

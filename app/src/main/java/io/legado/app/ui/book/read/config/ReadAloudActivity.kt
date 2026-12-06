@@ -221,19 +221,15 @@ class ReadAloudActivity : BaseActivity<ActivityReadAloudBinding>(imageBg = false
     private fun adjustSpeed(delta: Int) {
         AppConfig.ttsSpeechRate = (AppConfig.ttsSpeechRate + delta).coerceIn(0, 45)
         updateSpeedText(AppConfig.ttsSpeechRate)
-        val shouldResume = BaseReadAloudService.isRun && !BaseReadAloudService.pause
-        if (shouldResume) ReadAloud.pause(this)
+        // 不 pause/resume：那会 tts.stop() 掐掉当前句、再重建列表从头念。
+        // 系统 TTS 的 setSpeechRate 只影响下一句，当前句念完自然切新语速。
         ReadAloud.upTtsSpeechRate(this)
-        if (shouldResume) ReadAloud.resume(this)
     }
 
     private fun applySpeed(value: Int) {
         AppConfig.ttsSpeechRate = value.coerceIn(0, 45)
         updateSpeedText(AppConfig.ttsSpeechRate)
-        val shouldResume = BaseReadAloudService.isRun && !BaseReadAloudService.pause
-        if (shouldResume) ReadAloud.pause(this)
         ReadAloud.upTtsSpeechRate(this)
-        if (shouldResume) ReadAloud.resume(this)
     }
 
     @SuppressLint("SetTextI18n")
@@ -269,10 +265,7 @@ class ReadAloudActivity : BaseActivity<ActivityReadAloudBinding>(imageBg = false
                 seekBar.progress = AppConfig.defaultSpeechRate
                 valueText.text = "${(AppConfig.defaultSpeechRate + 5) / 10f}x"
             }
-            val shouldResume = BaseReadAloudService.isRun && !BaseReadAloudService.pause
-            if (shouldResume) ReadAloud.pause(this)
             ReadAloud.upTtsSpeechRate(this)
-            if (shouldResume) ReadAloud.resume(this)
         }
         seekBar.isEnabled = !AppConfig.ttsFlowSys
         container.addView(followSys)
